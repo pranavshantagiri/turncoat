@@ -6,6 +6,7 @@
   var LOOKS = {
     midnight: { bg: "#07060f", wall: "#3346ff", safe: "#0d2f2c", exit: "#2fe08c", steel: "#cfd4e6", pellet: "#ffffff" },
     arcade: { bg: "#12040a", wall: "#ff5a2b", safe: "#33222c", exit: "#5cf0ff", steel: "#d8d0d0", pellet: "#ffffff" },
+    snow: { bg: "#0a1420", wall: "#a9d4f5", safe: "#1c3a4c", exit: "#ffb35c", steel: "#e8eef5", pellet: "#ffffff" },
     pocket: { bg: "#0b1a10", wall: "#6fae57", safe: "#1f3d22", exit: "#d9ff5c", steel: "#d5e6c8", pellet: "#eaffd0" }
   };
   /* 8 x 8 sprites, two board pixels per dot. */
@@ -17,13 +18,19 @@
     // a pellet with the holes of the buttons it goes with
     pa: [".####.", "#.##.#", "######", "######", "#.##.#", ".####."],
     pb: [".####.", "######", "#.##.#", "#.##.#", "######", ".####."],
+    gold: ["..####..", ".######.", "##.##.##", "########", "########", "##.##.##", ".######.", "..####.."],
+    needle: ["......##", ".....#.#", "....###.", "...##...", "..##....", ".##.....", "##......", "#......."],
     faint: ["..#..#..", "........", "#......#", "........", "........", "#......#", "........", "..#..#.."],
     pellet: [".####.", "######", "######", "######", "######", ".####."]
   };
+  /* The Zip's slider, 10 dots of 4 pixels. */
+  var BIG = ["..######..", ".########.", "##########", "#..####..#", "#..####..#", "##########", "#.#.##.#.#", "##.#..#.##", ".########.", "...####..."];
+  var BIGEYES = ["", "", "", ".#......#.", "", "", "", "", "", ""].map(function (l) { return l || ".........."; });
   var cvs = document.getElementById("cvs"), ctx = cvs.getContext("2d"), look = LOOKS.midnight, floor = null, floorOf = null, face = [0, 0];
   var cam = null, floorK = 1, camOf = null;
 
   function solid(ch) { return ch === " " || ch === "#"; }
+  var GOLD = "#ffb300";
   function resize() {
     var w = Math.round((cvs.clientWidth || W) * (root.devicePixelRatio || 1));
     if (cvs.width !== w) { cvs.width = w; cvs.height = Math.round(w * H / W); floor = null; }
@@ -58,6 +65,46 @@
     }
   }
 
+  /* Things Patch can wear, earned in the story. */
+  var outfit = "";
+  function dress(h) {
+    if (outfit === "flower") { ctx.fillStyle = "#e0262d"; ctx.fillRect(3, -h - 5, 6, 6); ctx.fillStyle = GOLD; ctx.fillRect(5, -h - 3, 2, 2); }
+    else if (outfit === "cap") { ctx.fillStyle = "#8a6a10"; ctx.fillRect(-7, -h - 5, 14, 4); ctx.fillRect(-10, -h - 1, 20, 2); ctx.fillStyle = "#fff"; ctx.fillRect(-1, -h - 4, 2, 2); }
+    else if (outfit === "scarf") { ctx.fillStyle = "#cfd4e6"; ctx.fillRect(-h - 1, 4, h * 2 + 2, 3); ctx.fillRect(-h - 1, 4, 4, 9); ctx.fillStyle = "#07060f"; for (var i = -7; i < 8; i += 4) ctx.fillRect(i, 5, 2, 1); }
+    else if (outfit === "golden") { ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.strokeRect(-h - 1, -h - 1, h * 2 + 2, h * 2 + 2); }
+  }
+
+  /* Tears are ragged holes. A sewn one is floor again, with a row of stitches. */
+  function tear(L, i, x, y, sewn, t) {
+    var up = L.tearAt[i - L.cols] === L.tearAt[i] || L.tearAt[i + L.cols] === L.tearAt[i], j;
+    if (sewn) {
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.beginPath();
+      for (j = 3; j < T; j += 8) {
+        if (up) { ctx.moveTo(x + 7, y + j); ctx.lineTo(x + 17, y + j + 4); ctx.moveTo(x + 17, y + j); ctx.lineTo(x + 7, y + j + 4); }
+        else { ctx.moveTo(x + j, y + 7); ctx.lineTo(x + j + 4, y + 17); ctx.moveTo(x + j + 4, y + 7); ctx.lineTo(x + j, y + 17); }
+      }
+      ctx.stroke(); return;
+    }
+    ctx.fillStyle = look.wall; ctx.globalAlpha = 0.22; ctx.fillRect(x, y, T + 0.3, T + 0.3); ctx.globalAlpha = 0.5;
+    for (j = 0; j < 9; j += 2) ctx.fillRect(x + (j % 3) * 8, y + (j / 3 | 0) * 8, 8, 8); // the lining shows through
+    ctx.globalAlpha = 1; ctx.fillStyle = look.pellet;
+    for (j = 0; j < T; j += 6) { // frayed edges
+      var n = 3 + ((i * 7 + j * 5) % 5) + (Math.sin(t / 20 + j + i) > 0.6 ? 1 : 0);
+      if (up) { if (L.tearAt[i - 1] !== L.tearAt[i]) ctx.fillRect(x, y + j, n, 3); if (L.tearAt[i + 1] !== L.tearAt[i]) ctx.fillRect(x + T - n, y + j + 3, n, 3); }
+      else { if (L.tearAt[i - L.cols] !== L.tearAt[i]) ctx.fillRect(x + j, y, 3, n); if (L.tearAt[i + L.cols] !== L.tearAt[i]) ctx.fillRect(x + j + 3, y + T - n, 3, n); }
+    }
+  }
+
+  /* Down in the lining you only see what is near you. */
+  var shade = null;
+  function darken(s, cx, cy, tiles) {
+    var w = 240, h = 140; if (!shade) { shade = document.createElement("canvas"); shade.width = w; shade.height = h; }
+    var g = shade.getContext("2d"), x = (s.x - cx) * w / W, y = (s.y - cy) * h / H, R = tiles * T * w / W;
+    g.globalCompositeOperation = "copy"; g.fillStyle = "rgba(0,0,0,.93)"; g.fillRect(0, 0, w, h); g.globalCompositeOperation = "destination-out";
+    var f = g.createRadialGradient(x, y, R * 0.35, x, y, R); f.addColorStop(0, "#000"); f.addColorStop(1, "transparent"); g.fillStyle = f; g.fillRect(0, 0, w, h);
+    ctx.drawImage(shade, cx, cy, W, H);
+  }
+
   function patch(s) {
     var h = S.HALF, squash = s.cool > 0 ? Math.max(0.15, Math.abs(s.cool - 4) / 4) : 1;
     if (s.dead) {
@@ -66,11 +113,18 @@
       for (var i = 0; i < 8; i++) ctx.fillRect(s.x + Math.cos(i * 0.785) * far - size / 2, s.y + Math.sin(i * 0.785) * far - size / 2, size, size);
       return;
     }
-    ctx.save(); ctx.translate(s.x, s.y); ctx.scale(squash, 1);
-    ctx.fillStyle = COAT[s.color]; ctx.fillRect(-h, -h, h * 2, h * 2);
+    if (s.dart) { // a taut thread back to where the stitch began
+      ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(s.dart.from[0], s.dart.from[1]); ctx.lineTo(s.x, s.y); ctx.stroke(); ctx.setLineDash([]);
+    }
+    var both = S.whole(s.L, s.got);
+    ctx.save(); ctx.translate(s.x, s.y); ctx.scale(both ? 1 : squash, 1);
+    ctx.fillStyle = COAT[both ? "a" : s.color]; ctx.fillRect(-h, -h, h * 2, h * 2);
+    if (both) { ctx.fillStyle = COAT.b; ctx.fillRect(0, -h, h, h * 2); }
     ctx.fillStyle = "#fff"; ctx.fillRect(-6, -5, 5, 7); ctx.fillRect(1, -5, 5, 7);
     ctx.fillStyle = "#07060f"; ctx.fillRect(-4.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3); ctx.fillRect(2.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3);
-    ctx.restore();
+    dress(h); ctx.restore();
+    if (s.dart) { ctx.fillStyle = look.steel; ctx.fillRect(s.x + s.dart.x * 14 - (s.dart.x ? 8 : 1.5), s.y + s.dart.y * 14 - (s.dart.y ? 8 : 1.5), s.dart.x ? 16 : 3, s.dart.y ? 16 : 3); }
+    else if (s.needle) sprite(ART.needle, s.x + 13, s.y - 13, look.steel, 1.5);
   }
 
   function draw(s, dir) {
@@ -86,13 +140,13 @@
     ctx.drawImage(floor, -Math.round(cx * k), -Math.round(cy * k));
     ctx.scale(k, k); ctx.translate(-cx, -cy);
     function seen(x, y) { return x > cx - 30 && y > cy - 30 && x < cx + W + 30 && y < cy + H + 30; }
-    var ready = S.count(s.got) === L.pellets.length, blink = t % 40 < 26;
+    var both = S.whole(L, s.got), ready = (s.got & L.need) === L.need, blink = t % 40 < 26;
     L.tiles.forEach(function (ch, i) {
       var x = (i % L.cols) * T, y = (i / L.cols | 0) * T, j;
       if (ch === "." || ch === " " || ch === "#" || !seen(x, y)) return;
       if (ch === "a" || ch === "b") {
         ctx.fillStyle = COAT[ch];
-        if (ch === s.color) for (j = 2; j < T; j += 8) { ctx.fillRect(x + 1, y + j, 2, 4); ctx.fillRect(x + T - 3, y + j, 2, 4); }
+        if (ch === s.color || both) for (j = 2; j < T; j += 8) { ctx.fillRect(x + 1, y + j, 2, 4); ctx.fillRect(x + T - 3, y + j, 2, 4); }
         else if (ch === "a") for (j = 1; j < T; j += 6) ctx.fillRect(x, y + j, T, 4);
         else for (j = 1; j < T; j += 6) ctx.fillRect(x + j, y, 4, T);
       } else if (ch === "A" || ch === "B") {
@@ -100,6 +154,11 @@
         // yellow dye is dotted, pink dye is dashed
         for (j = 0; j < 4; j++) { var ox = x + (j % 2) * 12 + 4, oy = y + (j / 2 | 0) * 12 + 4; ctx.fillRect(ox, oy, ch === "A" ? 4 : 8, ch === "A" ? 4 : 2); }
         ctx.globalAlpha = 1;
+      } else if (ch === "t" || ch === "u") tear(L, i, x, y, s.got & L.tearAt[i].bit, t);
+      else if (ch === "N") {
+        // a red pincushion, bristling while there is a pin for you to take
+        ctx.fillStyle = "#8f1d2c"; ctx.fillRect(x + 3, y + 8, 18, 12); ctx.fillStyle = "#d2374a"; ctx.fillRect(x + 5, y + 6, 14, 10);
+        if (!s.needle) { ctx.fillStyle = look.steel; for (j = 0; j < 3; j++) { ctx.fillRect(x + 7 + j * 4, y + 1 + (j % 2) * 2, 1.5, 9); ctx.fillRect(x + 6 + j * 4, y + (j % 2) * 2, 3.5, 2.5); } }
       } else if (S.shut(L, ch, s.got)) {
         ctx.fillStyle = look.pellet; ctx.globalAlpha = 0.85; ctx.fillRect(x + 1, y + 1, T - 2, T - 2);
         ctx.globalAlpha = 1; ctx.fillStyle = look.bg; ctx.fillRect(x + 4, y + 4, T - 8, T - 8);
@@ -115,27 +174,34 @@
     });
     L.pellets.forEach(function (o, i) { 
       if (s.got & (1 << i) || !seen(o.x, o.y)) return;
-      if (!o.k) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6);
-      else sprite(ART["p" + o.k], o.x, o.y, COAT[o.k], o.k === s.color ? (blink ? 2.4 : 2) : 1.8);
+      if (o.gold) { ctx.globalAlpha = 0.25 + 0.15 * Math.sin(t / 12); ctx.fillStyle = GOLD; ctx.fillRect(o.x - 11, o.y - 11, 22, 22); ctx.globalAlpha = 1; sprite(ART.gold, o.x, o.y, GOLD, 2); }
+      else if (!o.k) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6);
+      else sprite(ART["p" + o.k], o.x, o.y, COAT[o.k], o.k === s.color || both ? (blink ? 2.4 : 2) : 1.8);
      });
+    if (L.def.dark) darken(s, cx, cy, L.def.dark);
     S.positions(L, t).forEach(function (p, i) {
+      if (L.def.dark) ctx.globalAlpha = Math.max(0.28, Math.min(1, 1.7 - Math.hypot(p[0] - s.x, p[1] - s.y) / (L.def.dark * T)));
       if (!seen(p[0], p[1])) return;
       var k = S.kindAt(L.foes[i], t);
       if (k === "-") { sprite(ART.faint, p[0], p[1], COAT[S.kindAt(L.foes[i], t + S.HOLLOW)], 2); return; }
       // your own colour turns into an empty ring: nothing there to hit
-      if (k === s.color) sprite(ART.ring, p[0], p[1], COAT[k]); else sprite(ART[k], p[0], p[1], k === "x" ? look.steel : COAT[k]);
+      if (L.foes[i].r > S.HIT) { sprite(BIG, p[0], p[1], look.steel, 4); sprite(BIGEYES, p[0], p[1], "#e0262d", 4); return; }
+      if (k === s.color || (both && k !== "x")) sprite(ART.ring, p[0], p[1], COAT[k]); else sprite(ART[k], p[0], p[1], k === "x" ? look.steel : COAT[k]);
     });
-    patch(s);
+    ctx.globalAlpha = 1; patch(s);
     if (L.cols > S.COLS || L.rows > S.ROWS) pointer(s, cx, cy, blink);
   }
 
   /* In big levels an arrow at the edge of the screen points to the nearest thing left to do. */
   function pointer(s, cx, cy, blink) {
     var L = s.L, best = null, near = 1e9, zone = 99;
-    L.pellets.forEach(function (o, i) { if (!(s.got & (1 << i))) zone = Math.min(zone, o.zone); });
+    L.pellets.forEach(function (o, i) { if (!o.gold && !(s.got & (1 << i))) zone = Math.min(zone, o.zone); });
+    L.tears.forEach(function (o) { if (!o.extra && !(s.got & o.bit)) zone = Math.min(zone, o.zone); });
     function look2(x, y) { var d = Math.hypot(x - s.x, y - s.y); if (d < near) { near = d; best = [x, y]; } }
-    if (zone < 99) L.pellets.forEach(function (o, i) { if (!(s.got & (1 << i)) && o.zone === zone) look2(o.x, o.y); });
-    else L.tiles.forEach(function (ch, i) { if (ch === "E") look2((i % L.cols + 0.5) * T, ((i / L.cols | 0) + 0.5) * T); });
+    if (zone < 99) {
+      L.pellets.forEach(function (o, i) { if (!o.gold && !(s.got & (1 << i)) && o.zone === zone) look2(o.x, o.y); });
+      L.tears.forEach(function (o) { if (!o.extra && !(s.got & o.bit) && o.zone === zone) look2(o.x, o.y); });
+    } else L.tiles.forEach(function (ch, i) { if (ch === "E") look2((i % L.cols + 0.5) * T, ((i / L.cols | 0) + 0.5) * T); });
     if (!best || !blink || (best[0] > cx && best[0] < cx + W && best[1] > cy && best[1] < cy + H)) return;
     var a = Math.atan2(best[1] - cy - H / 2, best[0] - cx - W / 2), m = 16;
     var f = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
@@ -149,13 +215,41 @@
     patch: ["yyyyypppppp", "yyyyypppppp", "ywwyyppwwpp", "ywwyyppwwpp", "ywkyyppwkpp", "ywkyyppwkpp", "yyyyypppppp", "yyyyypppppp", "yykkkkkkkpp", "yyyyypppppp", "yyyyypppppp"],
     brass: ["..ggggggg..", ".gggggsgggg", "kkkkkkkkkkk", "..yyyyyyy..", ".yykkykkyy.", ".yywkywkyy.", ".yyyyyyyyy.", ".ykkkkkkky.", ".yyyyyyyyy.", "..ykkkkky..", "...yyyyy..."],
     rose: ["...rr......", "..rrrr.....", "..prrppp...", ".ppppppppp.", ".pkkppkkpp.", ".pwkppwkpp.", ".ppppppppp.", ".pppprrppp.", ".ppprrrrpp.", "..ppprrpp..", "...ppppp..."],
+    needle: [".......sss.", "......sskss", "......sksss", "......ssss.", ".....sssk..", "....sswss..", "...ssss....", "..ssss.....", ".sss.......", "ss.........", "s.........."],
+    nani: ["...wwwww...", "..wwwwwww..", ".wwwwwwwww.", ".wwbbbbbww.", ".wkkbkkbkw.", ".wkwkkwkkw.", ".bkkbkkbkb.", ".bbbbbbbbb.", "..bbkkkbb..", "...bbbbb...", ".rrrrrrrrr."],
+    tara: ["...kkkkk...", "..kkkkkkk..", ".kkkkkkkkk.", ".kkbbbbbkk.", ".kbwbbbwbk.", ".kbkbbbkbk.", ".kbbbbbbbk.", ".kbkbbbkbk.", "rkbbkkkbbkr", "r..bbbbb..r", ".yyyyppppp."],
     zip: ["...sssss...", "..sssssss..", ".skkssskks.", ".srkssskrs.", ".sssssssss.", ".skskskskss", ".kskskskskk", ".skskskskss", "..sssssss..", "....sss....", "....s.s...."]
   };
-  var INK = { y: "#ffd21f", p: "#ff4b9b", w: "#fff", k: "#07060f", g: "#8a6a10", s: "#cfd4e6", r: "#e0262d" };
+  var INK = { y: "#ffd21f", p: "#ff4b9b", w: "#fff", k: "#07060f", g: "#8a6a10", s: "#cfd4e6", r: "#e0262d", b: "#b0744a" };
   root.drawFace = function (canvas, who) {
     var g = canvas.getContext("2d"), art = FACES[who], d = 8; canvas.width = canvas.height = 11 * d;
     art.forEach(function (row, y) { row.split("").forEach(function (ch, x) { if (INK[ch]) { g.fillStyle = INK[ch]; g.fillRect(x * d, y * d, d, d); } }); });
   };
+  /* The coat, 50 x 40 dots. sewn: how much of the front is closed, 0 to 1. gold: which of the ten buttons are found. */
+  root.drawCoat = function (canvas, sewn, gold, worn) {
+    var g = canvas.getContext("2d"), d = 6, gap = Math.round((1 - sewn) * 7), i; canvas.width = 50 * d; canvas.height = 40 * d; g.translate(5 * d, -3 * d);
+    function box(x, y, w, h, c) { g.fillStyle = c; g.fillRect(x * d, y * d, w * d, h * d); }
+    [-1, 1].forEach(function (side) {
+      var c = side < 0 ? "#c99a14" : "#b83271", lit = side < 0 ? "#ffd21f" : "#ff4b9b";
+      function half(x, y, w, h, k) { box(side < 0 ? 20 - gap - x - w : 20 + gap + x, y, w, h, k); }
+      // sleeve, body flaring to the hem, then lapel, pocket and cuff
+      half(9, 10, 5, 3, c); half(11, 12, 5, 6, c); half(12, 18, 5, 8, c); half(13, 26, 5, 4, c); half(13, 29, 5, 2, lit);
+      half(0, 8, 10, 12, c); half(0, 20, 10, 8, c); half(0, 28, 11, 6, c); half(0, 34, 12, 6, c); half(10, 13, 1, 16, "#07060f");
+      half(1, 5, 5, 3, lit); half(0, 8, 7, 2, lit); half(1, 10, 5, 2, lit); half(1, 12, 3, 2, lit); half(0, 14, 1, 25, lit);
+      half(4, 27, 5, 1, lit); half(0, 39, 12, 1, lit);
+    });
+    if (sewn < 1) for (i = 0; i < 30; i += 3) { box(19 - gap - (i % 2), 9 + i, 1, 1, "#fff"); box(20 + gap + (i % 2), 10 + i, 1, 1, "#fff"); }
+    else { box(18.5, 13, 1.5, 25, "#ffd21f"); box(20, 13, 1.5, 25, "#ff4b9b"); } // Patch, sewn in
+    var done = Math.round(sewn * 10);
+    for (i = 0; i < done; i++) for (var x = 0; x < 3 + gap * 2; x += 2) box(18.5 - gap + x, 14.5 + i * 2.4, 1, 0.5, "#fff");
+    for (i = 0; i < 10; i++) {
+      var bx = i % 2 ? 23 + gap : 15 - gap, by = 15 + (i / 2 | 0) * 4.6;
+      if (gold[i]) { box(bx, by, 2.4, 2.4, GOLD); box(bx + 0.5, by + 0.5, 0.5, 0.5, "#6b4300"); box(bx + 1.4, by + 1.4, 0.5, 0.5, "#6b4300"); }
+      else if (worn) box(bx, by + 1, 2.6, 0.6, "#cfd4e6"); // a safety pin
+      else { g.strokeStyle = "rgba(255,255,255,.45)"; g.lineWidth = 1.5; g.strokeRect(bx * d, by * d, 2.4 * d, 2.4 * d); }
+    }
+  };
+  root.setOutfit = function (name) { outfit = name; };
   root.draw = draw;
   root.setLook = function (name) { look = LOOKS[name] || LOOKS.midnight; floor = null; };
 })(window);

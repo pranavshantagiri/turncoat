@@ -4,25 +4,29 @@ A hard little arcade game that runs in the browser, played on an old-school cons
 
 **Play:** https://pranavshantagiri.github.io/turncoat/
 
-**Story** follows Patch, a scrap of cloth hired as a spy by both sides of a button war. Three chapters teach you to play, then five big scrolling ones find out who really tore the Great Coat. **Arcade** is ten short, hard rooms against the clock.
+**Story** has ten chapters. Nani's coat is in two halves and has to be whole by sunrise. The yellow and pink buttons blame each other, and Patch, a scrap with a side of each colour, is spying for both. Every chapter sews one more seam and hides one gold button. The ending, the outfits and an extra look depend on what you finish and find.
+
+**Arcade** is eleven short, hard rooms against the clock.
 
 Eat every pellet, then reach the chequered exit. Along the way:
 
 - **Gates** open only for their own colour, and you can't turn inside one.
 - **Coloured pellets** can only be eaten while you wear their colour.
 - **Dye floor** changes your colour for you.
-- **Locks** open when you have eaten every pellet in that part of the level.
+- **Locks** open when you have done everything in that part of the level.
+- **Pincushions** give you a pin. With one, B stitches: you dart three tiles, nothing can hurt you on the way, and any **tear** you cross is sewn shut for good.
 - **Beat buttons** swap colour together, and go hollow and harmless just before they do.
 
 | Action | Console | Keys |
 |---|---|---|
 | Move | Stick | Arrows or WASD |
 | Turn | A | Space |
-| Retry level | B | R |
+| Stitch | B | Shift |
+| Retry level | B where there are no pins | R |
 | Menu | C | Esc |
 | Pause | Start | P or Enter |
 
-A USB or Bluetooth controller works too. Pick one of three looks from the main menu.
+A USB or Bluetooth controller works too. Pick a look from the main menu.
 
 ## Where it came from
 
@@ -45,9 +49,10 @@ For every level it checks that:
 - there is a route that still works if you are a tenth of a second early or late the whole way
 - it needs at least as many turns as the level says, however patient you are
 - the target time is slower than that comfortable route
+- every gold button can be reached
 - random input never puts you inside a wall or a closed gate
 
-To check one level, name its mode and number: `node tools/check.js story 4`.
+To check one level, name its mode and number: `node tools/check.js story 4`. The biggest chapters take a minute or two.
 
 | File | What it does |
 |---|---|

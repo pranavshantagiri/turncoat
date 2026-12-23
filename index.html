@@ -19,7 +19,7 @@
     <div id="screen">
       <header id="hud">
         <div><small>Level</small><b id="h-level">1</b></div>
-        <div><small>Pellets</small><b id="h-pellets">0/0</b></div>
+        <div><small>Done</small><b id="h-pellets">0/0</b></div>
         <div><small>Deaths</small><b id="h-deaths">0</b></div>
         <div><small>Time</small><b id="h-time">0.0</b></div>
         <div><small>Best</small><b id="h-best">--</b></div>
@@ -42,10 +42,10 @@
   <div class="side right">
     <div id="buttons">
       <button type="button" class="key a" id="b-a" aria-label="A: turn">A</button>
-      <button type="button" class="key b" id="b-b" aria-label="B: restart level">B</button>
+      <button type="button" class="key b" id="b-b" aria-label="B">B</button>
       <button type="button" class="key c" id="b-c" aria-label="C: menu">C</button>
     </div>
-    <p class="legend"><b>A</b><span>turn</span><b>B</b><span>retry</span><b>C</b><span>menu</span></p>
+    <p class="legend"><b>A</b><span>turn</span><b>B</b><span id="l-b">retry</span><b>C</b><span>menu</span></p>
   </div>
 </main>
 <script src="src/sim.js"></script>

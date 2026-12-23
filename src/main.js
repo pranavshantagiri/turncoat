@@ -2,16 +2,16 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var KEY = "turncoat.v3", STEP = 1000 / 60, LOOKS = ["midnight", "arcade", "pocket"];
+  var KEY = "turncoat.v3", STEP = 1000 / 60, LOOKS = ["midnight", "arcade", "pocket", "snow"];
   var OTHER = "https://pranavshantagiri.github.io/worlds-hardest-game-my-edition/";
-  var save = load(), run = null, index = 0, playing = false, back = null, last = 0, acc = 0, flip = false, ac = null;
+  var save = load(), run = null, index = 0, playing = false, back = null, last = 0, acc = 0, flip = false, pin = false, ac = null;
   var held = {}, taps = {}, stick = { x: 0, y: 0 }, gp = { x: 0, y: 0, was: {}, on: false };
   var picked = 0, menuDir = "", menuWait = 0, mustRest = false, deafUntil = 0, beatOf = 0;
   var set = LEVELS, scene = null, said = {}, sayFor = 0, sceneLast = 0;
 
   /* Keep only what makes sense, so a damaged save can't break the menus. */
   function load() {
-    var s = null, out = { best: {}, open: 1, story: 0, mute: false, look: LOOKS[0] };
+    var s = null, out = { v: 4, best: {}, open: 1, story: 0, gold: {}, outfit: "", mute: false, look: LOOKS[0] };
     try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
     if (!s || typeof s !== "object") return out;
     LEVELS.forEach(function (d, i) {
@@ -19,12 +19,26 @@
       if (typeof t === "number" && t > 0 && isFinite(t)) { out.best[d.name] = t; out.open = Math.max(out.open, Math.min(i + 2, LEVELS.length)); }
     });
     STORY.forEach(function (d) { var t = s.best && s.best[d.name]; if (typeof t === "number" && t > 0 && isFinite(t)) out.best[d.name] = t; });
-    if (s.story >= 0) out.story = Math.min(Math.floor(s.story), STORY.length);
+    // before version 4 the story had fewer chapters, so count the ones really finished
+    if (s.v !== 4) while (out.story < STORY.length && out.best[STORY[out.story].name]) out.story++;
+    else if (s.story >= 0) out.story = Math.min(Math.floor(s.story), STORY.length);
+    STORY.forEach(function (d) { if (s.gold && s.gold[d.name] === true) out.gold[d.name] = true; });
+    if (typeof s.outfit === "string") out.outfit = s.outfit;
     if (s.open >= 1) out.open = Math.max(out.open, Math.min(Math.floor(s.open), LEVELS.length));
     out.mute = s.mute === true;
     if (LOOKS.indexOf(s.look) >= 0) out.look = s.look;
     return out;
   }
+  function goldCount() { return STORY.filter(function (d) { return save.gold[d.name]; }).length; }
+  function told() { return save.story >= STORY.length; }
+  /* What the story pays out. Buttons are the ten gold ones. */
+  var OUTFITS = [
+    { id: "", name: "just Patch", has: function () { return true; } },
+    { id: "flower", name: "Rose's flower", how: "3 gold buttons", has: function () { return goldCount() >= 3; } },
+    { id: "cap", name: "Brass's cap", how: "6 gold buttons", has: function () { return goldCount() >= 6; } },
+    { id: "scarf", name: "zip scarf", how: "finish the story", has: told },
+    { id: "golden", name: "gold thread", how: "all 10 gold buttons", has: function () { return goldCount() >= STORY.length; } }];
+  function looks() { return LOOKS.filter(function (l) { return l !== "snow" || told(); }); }
   function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
 
   /* ---- sound ---- */
@@ -41,6 +55,10 @@
   }
   var SOUND = {
     flip: function () { var up = run.color === "a"; tone(up ? 392 : 523, up ? 523 : 392, 0.07, "square", 0.05); },
+    needle: function () { tone(1400, 2100, 0.09, "triangle", 0.09); },
+    stitch: function () { tone(300, 1500, 0.16, "sawtooth", 0.035); },
+    sewn: function () { [392, 494, 587].forEach(function (f, i) { tone(f, f, 0.07, "triangle", 0.1, i * 0.05); }); },
+    gold: function () { [784, 988, 1175, 1568].forEach(function (f, i) { tone(f, f, 0.1, "triangle", 0.09, i * 0.07); }); },
     unlock: function () { [330, 440, 660].forEach(function (f, i) { tone(f, f, 0.08, "square", 0.05, 0.1 + i * 0.06); }); },
     dye: function () { tone(300, 700, 0.12, "sine", 0.09); },
     tick: function () { tone(1200, 1200, 0.025, "square", 0.025); },
@@ -66,7 +84,7 @@
       if (it.href) b.href = it.href; else { b.type = "button"; b.onclick = function () { if (it.go) it.go(); }; }
       if (!it.go && !it.href) b.setAttribute("aria-disabled", "true");
       b.appendChild(document.createTextNode(it.label));
-      if (it.note) { var e = document.createElement("em"); e.textContent = it.note; if (it.fast) e.className = "fast"; b.appendChild(e); }
+      if (it.note) { var e = document.createElement("em"); e.textContent = it.note; if (it.fast) e.className = "fast"; if (it.gold) e.className = "gold"; b.appendChild(e); }
       b.onpointerenter = function () { pick(b); };
       b.onfocus = function () { picked = Array.prototype.indexOf.call(box.children, b); };
       box.appendChild(b);
@@ -76,30 +94,41 @@
   function pick(el) { el.focus({ preventScroll: true }); }
   function nextLevel() { var n = 0; while (n < LEVELS.length - 1 && save.best[LEVELS[n].name]) n++; return n; }
   function home(at) {
-    var told = Math.min(save.story, STORY.length - 1);
+    var next = Math.min(save.story, STORY.length - 1);
     menu("Turncoat", "<p>Match a button's colour and it can't touch you.</p>", [
-      { label: "Story", note: save.story >= STORY.length ? "finished" : save.story ? "chapter " + (told + 1) : "start here", go: function () { if (save.story) chapters(); else tell(0); } },
+      { label: "Story", note: told() ? "finished" : save.story ? "chapter " + (next + 1) : "start here", go: function () { if (save.story) chapters(); else tell(0); } },
       { label: "Arcade", note: LEVELS.filter(function (d) { return save.best[d.name]; }).length + "/" + LEVELS.length, go: levels },
+      { label: "The coat", note: goldCount() + "/" + STORY.length, gold: true, go: coat },
       { label: "How to play", go: help },
-      { label: "Look", note: save.look, go: function () { save.look = LOOKS[(LOOKS.indexOf(save.look) + 1) % LOOKS.length]; store(); applyLook(); home(3); } },
-      { label: "Sound", note: save.mute ? "off" : "on", go: function () { save.mute = !save.mute; store(); home(4); } },
+      { label: "Look", note: save.look, go: function () { var l = looks(); save.look = l[(l.indexOf(save.look) + 1) % l.length]; store(); applyLook(); home(4); } },
+      { label: "Sound", note: save.mute ? "off" : "on", go: function () { save.mute = !save.mute; store(); home(5); } },
       { label: "Where it came from", go: about }], { at: typeof at === "number" ? at : 0 });
+  }
+  function paintCoat(canvas) { drawCoat(canvas, save.story / STORY.length, STORY.map(function (d) { return !!save.gold[d.name]; }), told()); }
+  function coat() {
+    var now = OUTFITS.filter(function (o) { return o.id === save.outfit; })[0], next = OUTFITS.filter(function (o) { return !o.has(); })[0];
+    menu("The coat", '<canvas id="m-coat" role="img" aria-label="The coat so far"></canvas><p>' + save.story + " of " + STORY.length + " seams sewn, " + goldCount() + " of " + STORY.length + " gold buttons</p>" +
+      (next ? "<p>Next outfit: " + next.name + ", " + next.how + "</p>" : ""), [
+      { label: "Wear", note: now.name, go: function () { var all = OUTFITS.filter(function (o) { return o.has(); }); save.outfit = all[(all.indexOf(now) + 1) % all.length].id; store(); applyLook(); coat(); } },
+      { label: "Back", go: function () { home(2); } }], { small: true, back: function () { home(2); } });
+    paintCoat($("m-coat"));
   }
   function levels(from) { list("Arcade", LEVELS, save.open, nextLevel(), function (i) { begin(LEVELS, i); }, from); }
   function chapters(from) { list("Story", STORY, save.story + 1, Math.min(save.story, STORY.length - 1), tell, from); }
   function list(title, all, open, at, go, from) {
     menu(title, "", all.map(function (d, i) {
       var best = save.best[d.name];
-      return { label: (i + 1) + " " + d.name, note: best ? best.toFixed(1) : i < open ? "" : "locked", fast: best && best <= d.par, go: i < open ? function () { go(i); } : null };
+      return { label: (i + 1) + " " + d.name, gold: save.gold[d.name], note: best ? best.toFixed(best < 100 ? 1 : 0) : i < open ? "" : "locked", fast: best && best <= d.par, go: i < open ? function () { go(i); } : null };
     }), { small: true, two: true, at: at, back: typeof from === "function" ? from : home });
   }
 
   /* ---- talking ---- */
-  var NAMES = { patch: "Patch", brass: "Sgt. Brass", rose: "Mme. Rose", zip: "The Zip" }, PITCH = { patch: 520, brass: 180, rose: 640, zip: 95 };
+  var NAMES = { patch: "Patch", brass: "Sgt. Brass", rose: "Mme. Rose", zip: "The Zip", needle: "The Needle", nani: "Nani", tara: "Tara", coat: "" }, PITCH = { needle: 880, nani: 330, tara: 700, coat: 260, patch: 520, brass: 180, rose: 640, zip: 95 };
   var line = "", typed = 0, speaker = "", typeWait = 0;
   function say(who, text) {
     speaker = who; line = text; typed = 0; typeWait = 0;
-    $("talk").hidden = false; $("t-who").textContent = NAMES[who]; $("t-line").textContent = ""; drawFace($("t-face"), who);
+    $("talk").hidden = false; $("t-who").textContent = NAMES[who]; $("t-line").textContent = ""; $("t-face").className = who === "coat" ? "coat" : "";
+    if (who === "coat") paintCoat($("t-face")); else drawFace($("t-face"), who);
   }
   function hush() { $("talk").hidden = true; line = ""; sayFor = 0; }
   function typeOn(ticks) {
@@ -117,7 +146,7 @@
     if (++scene.at < scene.lines.length) say(scene.lines[scene.at][0], scene.lines[scene.at][1]); else endScene();
   }
   function endScene() { var then = scene.then; scene = null; hush(); then(); }
-  function tell(i) { play(STORY[i].scene, function () { begin(STORY, i); }); }
+  function tell(i) { play([["coat", "Chapter " + (i + 1) + ". " + STORY[i].name]].concat(STORY[i].scene), function () { begin(STORY, i); }); }
 
   /* Lines spoken during a level, once each, on whichever half of the screen the player isn't in. */
   function chatter() {
@@ -130,13 +159,19 @@
   }
   function lines() { return set[index].says || []; }
   function help() {
-    menu("How to play", "<p>Buttons that match your colour turn hollow and can't hurt you. The other colour kills. Steel always kills.</p>" +
-      "<p>Eat every pellet, then reach the chequered exit. Gates and coloured pellets need their own colour. Dye floor changes yours. Locks open when you've eaten every pellet nearby.</p>" +
-      "<p>Move: stick, arrows or WASD<br>Turn: A or Space<br>Retry: B or R<br>Pause: Start or Esc</p>", [{ label: "Back", go: home }], { small: true, back: home });
+    function page(title, text, at) {
+      menu(title, text, [{ label: at ? "Back" : "More", go: at ? home : more }], { small: true, back: at ? help : home });
+    }
+    function more() {
+      page("How to play", "<p>Gates and coloured pellets need their own colour. Dye floor changes yours. Locks open when you've done everything nearby.</p>" +
+        "<p>Red cushions hold pins. With a pin, B stitches: you dart three tiles, nothing can hurt you, and any tear you cross is sewn shut.</p>", 1);
+    }
+    page("How to play", "<p>Buttons that match your colour turn hollow and can't hurt you. The other colour kills. Steel always kills.</p><p>Pick up everything, then reach the chequered exit.</p>" +
+      "<p>Move: stick, arrows, WASD<br>Turn: A or Space<br>Stitch: B or Shift<br>Retry: R or Pause<br>Pause: Start or Esc</p>", 0);
   }
   function about() {
-    menu("Where it came from", "<p>Turncoat grew out of my World's Hardest Game. The bones are the same: a square, a maze, patrols that never change their pattern, things to collect, checkpoints and a death count.</p>" +
-      "<p>There, the only answer to a patrol is to wait for a gap. I wanted a second answer, so here you can turn and walk straight through. Dodging alone won't finish it.</p>",
+    menu("Where it came from", "<p>Turncoat grew out of my World's Hardest Game. There, the only answer to a patrol is to wait for a gap. Here you can turn and walk straight through.</p>" +
+      "<p>The story began with a real event: in the 1930s, zips pushed buttons off a lot of clothes. I wondered how the buttons took it.</p>",
       [{ label: "Play World's Hardest Game", href: OTHER }, { label: "Back", go: home }], { small: true, back: home });
   }
   function pause() {
@@ -150,38 +185,49 @@
   }
   function finish() {
     var sec = run.t / 60, d = set[index], all = set, i = index, old = save.best[d.name], more = i < all.length - 1, story = all === STORY;
+    var had = OUTFITS.filter(function (o) { return o.has(); }), first = !told(), found = false;
     if (!old || sec < old) save.best[d.name] = sec;
-    if (story) save.story = Math.max(save.story, i + 1); else save.open = Math.max(save.open, Math.min(i + 2, LEVELS.length));
-    store(); hush();
+    if (story) {
+      save.story = Math.max(save.story, i + 1);
+      found = run.L.pellets.some(function (o, n) { return o.gold && (run.got & (1 << n)); });
+      if (found) save.gold[d.name] = true;
+    } else save.open = Math.max(save.open, Math.min(i + 2, LEVELS.length));
+    store(); hush(); $("b-b").classList.remove("ready");
+    var won = OUTFITS.filter(function (o) { return o.has() && had.indexOf(o) < 0; }).map(function (o) { return o.name; });
     var text = "<p>" + sec.toFixed(1) + "s, " + run.deaths + (run.deaths === 1 ? " death" : " deaths") + "</p><p>" +
-      (sec <= d.par ? "Beat the " + d.par + "s target" : "Target " + d.par + "s") + (old && sec < old ? ". New best" : "") + "</p>";
+      (sec <= d.par ? "Beat the " + d.par + "s target" : "Target " + d.par + "s") + (old && sec < old ? ". New best" : "") + "</p>" +
+      (story ? "<p>" + (save.gold[d.name] ? "Gold button found, " + goldCount() + " of " + STORY.length : "There is a gold button hidden in this chapter") + "</p>" : "") +
+      (won.length ? "<p>New outfit: " + won.join(", ") + (first && told() ? ". New look: snow" : "") + "</p>" : "");
     var again = { label: "Play again", go: function () { begin(all, i); } }, pick = { label: story ? "Chapters" : "Levels", go: story ? chapters : levels };
     function results() {
-      menu(more ? "Level clear" : story ? "The end" : "You beat it", text,
+      menu(more ? (story ? "Seam sewn" : "Level clear") : story ? "The end" : "You beat it", text,
         more ? [{ label: story ? "Next chapter" : "Next level", go: function () { if (story) tell(i + 1); else begin(all, i + 1); } }, again, pick]
-          : story ? [{ label: "Arcade", go: levels }, pick, again] : [pick, again], { small: true, back: pick.go, pause: true });
+          : story ? [{ label: "See the coat", go: coat }, pick, { label: "Arcade", go: levels }] : [pick, again], { small: true, back: pick.go, pause: true });
     }
-    if (d.end) { deafUntil = performance.now() + 400; play(d.end, results); } else results();
+    var last = (d.end || []).concat(story && !more ? STORY.sunrise(goldCount()) : []);
+    if (last.length) { deafUntil = performance.now() + 400; play(last, function () { results(); deafUntil = 0; }); } else results();
   }
-  function applyLook() { document.body.dataset.look = save.look; setLook(save.look); }
+  function applyLook() { document.body.dataset.look = save.look; setLook(save.look); setOutfit(save.outfit); }
 
   /* ---- playing ---- */
   function begin(all, i) {
     var d = all[i]; set = all; index = i; run = Sim.create(Sim.compile(d)); said = {}; hush();
-    beatOf = d.foes.reduce(function (n, f) { return f.beat || n; }, 0); $("hint").textContent = d.hint || ""; resume();
+    beatOf = d.foes.reduce(function (n, f) { return f.beat || n; }, 0); $("hint").textContent = d.hint || "";
+    $("l-b").textContent = run.L.needles ? "stitch" : "retry"; $("b-b").setAttribute("aria-label", "B: " + $("l-b").textContent); resume();
   }
-  /* B restarts a small level. In a big one it goes back to the last checkpoint and counts as a death. */
+  /* R, or B where there are no pins, restarts a small level. In a big one it goes back to the last checkpoint and counts as a death. */
   function retry() {
     if (run.L.cols <= Sim.COLS && run.L.rows <= Sim.ROWS || run.check < 0) begin(set, index);
     else if (!run.dead) { run.dead = Sim.DEATH_TICKS; run.deaths++; SOUND.death(); }
   }
   function resume() {
     $("menu").hidden = true; $("console").classList.add("on"); if (document.activeElement) document.activeElement.blur();
-    flip = false; last = 0; acc = 0; playing = true; hud();
+    flip = pin = false; last = 0; acc = 0; playing = true; hud();
   }
   function hud() {
     var b = save.best[set[index].name];
-    $("h-level").textContent = index + 1; $("h-pellets").textContent = Sim.count(run.got) + "/" + run.L.pellets.length;
+    $("h-level").textContent = index + 1; $("h-pellets").textContent = Sim.count(run.got & run.L.need) + "/" + Sim.count(run.L.need);
+    $("b-b").classList.toggle("ready", run.needle);
     $("h-deaths").textContent = run.deaths; $("h-time").textContent = (run.t / 60).toFixed(1); $("h-best").textContent = b ? b.toFixed(1) : "--";
   }
   function clamp(n) { return Math.max(-1, Math.min(1, n)); }
@@ -202,7 +248,7 @@
     if (acc >= STEP) taps = {};
     while (acc >= STEP) {
       acc -= STEP;
-      var ev = Sim.step(run, { ax: a.x, ay: a.y, flip: flip }); flip = false;
+      var ev = Sim.step(run, { ax: a.x, ay: a.y, flip: flip, stitch: pin }); flip = pin = false;
       ev.forEach(function (e) { if (SOUND[e]) SOUND[e](); });
       if (ev.indexOf("death") >= 0) buzz(60);
       if (beatOf) { var u = run.t % beatOf; if (u === 0) SOUND.swap(); else if (u === beatOf - Sim.HOLLOW || u === beatOf - Sim.HOLLOW / 2) SOUND.tick(); }
@@ -230,7 +276,7 @@
     if (!playing && performance.now() < deafUntil) return; // so a last-moment turn doesn't skip the results
     if (scene) { if (k === "a") nextLine(); else endScene(); return; }
     if (k === "a") { if (playing) flip = true; else choose(); }
-    else if (k === "b") { if (playing) retry(); else if (back) back(); }
+    else if (k === "b") { if (playing) { if (run.L.needles) pin = true; else retry(); } else if (back) back(); }
     else if (k === "c") { if (playing) pause(); else if (back) back(); }
     else if (playing) pause(); else choose();
   }
@@ -246,10 +292,11 @@
   });
 
   var DIR = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down" };
-  var KEYS = { Space: "a", KeyJ: "a", KeyR: "b", KeyK: "b", KeyL: "c", Escape: "c", KeyP: "start", Enter: "start" };
+  var KEYS = { Space: "a", KeyJ: "a", KeyK: "b", KeyX: "b", ShiftLeft: "b", ShiftRight: "b", KeyL: "c", Escape: "c", KeyP: "start", Enter: "start" };
   addEventListener("keydown", function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (DIR[e.code]) { if (!e.repeat) { held[e.code] = taps[e.code] = true; mustRest = false; menuDir = ""; } e.preventDefault(); }
+    else if (e.code === "KeyR") { if (playing && !e.repeat) retry(); }
     else if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) down(KEYS[e.code]); }
   });
   addEventListener("keyup", function (e) {

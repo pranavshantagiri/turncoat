@@ -49,6 +49,10 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 #talk:not(.scene) canvas{width:calc(4.4*var(--s));height:calc(4.4*var(--s))}#talk:not(.scene) p{min-height:3em}
 #talk.scene{inset:0;border:0;flex-direction:column;justify-content:center;text-align:center;font-size:calc(1.6*var(--s));line-height:1.8;padding:calc(4*var(--s));gap:calc(2*var(--s))}
 #talk.scene canvas{width:calc(14*var(--s));height:calc(14*var(--s))}
+#talk.scene canvas.coat{width:calc(25*var(--s));height:calc(20*var(--s))}
+#m-coat{display:block;margin:0 auto calc(1*var(--s));width:calc(20*var(--s));image-rendering:pixelated}
+.key.b.ready{box-shadow:0 0 0 calc(.5*var(--u)) #ffb300,0 calc(.8*var(--u)) 0 #000}
+#m-items em.gold{color:#ffb300}#m-items.two em.gold::before{content:"";display:inline-block;width:.55em;height:.55em;margin-right:.35em;background:#ffb300}#m-items.two button{gap:.6em}
 #talk.scene p{min-height:7.2em;max-width:34em}
 #talk.scene #t-more{display:block;margin:0;align-self:center}
 #menu{position:absolute;inset:0;z-index:2;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:calc(2*var(--s));padding:calc(2*var(--s))}
@@ -59,7 +63,7 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
 #m-text p{margin:0 0 .8em}#m-text p:last-child{margin:0}
 #m-text a{color:var(--hot)}
 #m-items{display:grid;gap:calc(.5*var(--s)) calc(3*var(--s));font-size:calc(1.6*var(--s));justify-items:start}
-#m-items.two{grid-template-columns:auto auto;font-size:calc(1.25*var(--s));gap:calc(.9*var(--s)) calc(1.6*var(--s))}#m-items.two button{gap:.7em}
+#m-items.two{grid-template-columns:auto auto;font-size:calc(1.12*var(--s));gap:calc(.9*var(--s)) calc(1*var(--s))}
 #m-items button,#m-items a{display:flex;gap:1.2em;padding:calc(.45*var(--s)) 0;color:var(--ink);text-decoration:none;text-align:left;white-space:nowrap;outline:none}
 #m-items button::before,#m-items a::before{content:"";width:.9em;height:.9em;flex:none}
 #m-items :focus{color:var(--hot)}
@@ -112,7 +116,7 @@ button{font:inherit;color:inherit;border:0;background:none;padding:0;cursor:poin
   #console{height:calc(106*var(--u))}
   #screen{min-height:calc(58*var(--u))}
   #hud{font-size:calc(1.7*var(--u))}#hud small{font-size:calc(1.35*var(--u))}
-  #m-text{font-size:calc(1.6*var(--u))}#menu.small #m-items:not(.two){font-size:calc(1.6*var(--u))}#m-items.two{font-size:calc(1.8*var(--u))}
+  #m-text{font-size:calc(1.6*var(--u))}#menu.small #m-items:not(.two){font-size:calc(1.6*var(--u))}#m-items.two{font-size:calc(1.68*var(--u))}
   #m-items button,#m-items a{padding:calc(.7*var(--u)) 0}
   .legend{font-size:calc(1.4*var(--u))}
 }

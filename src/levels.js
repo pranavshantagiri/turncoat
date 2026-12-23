@@ -2,6 +2,7 @@
      #  wall         .  floor        S  start        E  exit         C  checkpoint
      o  pellet       y  pellet you can only eat while yellow         p  the same for pink
      a  yellow gate  b  pink gate    A  yellow dye floor             B  pink dye floor
+     t  tear to sew  u  tear you may leave open                      N  pincushion      g  gold button, optional
    Buttons: k is "a" yellow, "b" pink or "x" steel. T is the ticks per cycle (60 = 1 second)
    and at is where in the cycle it begins, 0 to 1. beat: n swaps the colour every n ticks.
    Keep T and twice the beat divisors of 480 so check.js can solve it.
@@ -207,6 +208,24 @@
         " #SS................EE# ",
         " ###################### "],
       foes: [].concat(teeth(5, 18, 2, 11), curtain("b", 7, 2, 11), curtain("a", 11, 2, 11), curtain("b", 15, 2, 11)) },
+
+    { name: "Cross Stitch", par: 11, turns: 1, hint: "Sew all four tears.",
+      map: [
+        "",
+        " ###################### ",
+        " #SS......tt........y.# ",
+        " #........tt..........# ",
+        " #....N...tt.....N....# ",
+        " #EE......tt..........# ",
+        " #tttttttt##tttttttttt# ",
+        " #tttttttt##tttttttttt# ",
+        " #........tt..........# ",
+        " #...N....tt....N.....# ",
+        " #........tt..........# ",
+        " #.p......tt..........# ",
+        " ###################### "],
+      foes: slide("b", 5, 9, 2, 5, 160, 0).concat(slide("a", 13, 20, 2, 5, 240, 0), slide("a", 3, 8, 8, 11, 160, 0), slide("b", 12, 20, 8, 11, 240, 0.5),
+        [go("x", [12, 3], [20, 3], 240), go("x", [20, 10], [12, 10], 240)]) },
 
     { name: "Made to Measure", par: 22, turns: 4, hint: "",
       map: [
