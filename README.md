@@ -1,17 +1,24 @@
 # Turncoat
 
-A hard little dodging game for the browser. You are a patch of cloth with two sides, mustard and plum. Buttons of the colour you're wearing pass straight over you. The other colour ends your run, and steel buttons always do.
+A hard little arcade game that runs in the browser, played on an old-school console with a stick and three big buttons. You have two sides, yellow and pink. Buttons that match you pass straight through. The other colour kills you, and steel always does.
 
 **Play:** https://pranavshantagiri.github.io/turncoat/
 
-Collect every spool of thread, then reach the green cloth. There are eight levels, each with a target time.
+Eat every pellet, then reach the chequered exit.
 
-| Action | Keys | Touch |
+| Action | Console | Keys |
 |---|---|---|
-| Move | Arrows or WASD | Left pad |
-| Turn your coat | Space | Turn button |
-| Pause | Esc or P | Pause |
-| Restart level | R | Pause, then Restart level |
+| Move | Stick | Arrows or WASD |
+| Turn | A | Space |
+| Retry level | B | R |
+| Menu | C | Esc |
+| Pause | Start | P or Enter |
+
+A USB or Bluetooth controller works too. Pick one of three looks from the main menu.
+
+## Where it came from
+
+Turncoat grew out of [World's Hardest Game (My Edition)](https://github.com/pranavshantagiri/worlds-hardest-game-my-edition). It keeps the square, the maze, the fixed patrols, the things to collect, the checkpoints and the death count. There, the only answer to a patrol is to wait for a gap. Here you can also turn and walk straight through, and no level can be finished by dodging alone.
 
 ## Run it locally
 
@@ -25,7 +32,14 @@ Levels are ASCII maps in `src/levels.js`, with the format explained at the top o
 node tools/check.js
 ```
 
-It finds a route through every level, replays it with the real game rules, and fails if a level can't be finished or can be finished without turning. Add a number to check one level: `node tools/check.js 3`.
+For every level it checks that:
+
+- there is a route that still works if you are a tenth of a second early or late the whole way
+- the level can't be finished without turning
+- the target time is slower than that comfortable route
+- random input never puts you inside a wall or a closed gate
+
+Add a number to check one level: `node tools/check.js 3`.
 
 | File | What it does |
 |---|---|
@@ -33,3 +47,5 @@ It finds a route through every level, replays it with the real game rules, and f
 | `src/levels.js` | Levels |
 | `src/draw.js` | Canvas drawing |
 | `src/main.js` | Input, sound, menus, saving |
+
+The font is Press Start 2P, under the SIL Open Font License in `fonts/OFL.txt`.

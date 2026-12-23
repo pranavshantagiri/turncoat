@@ -4,34 +4,43 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Turncoat</title>
-<meta name="description" content="A hard little dodging game. Wear a button's colour and it can't touch you.">
+<meta name="description" content="A hard little arcade game. Match a button's colour and it can't touch you.">
 <meta name="author" content="Pranav Shantagiri">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
-<main>
-  <header id="hud">
-    <strong id="h-name">Turncoat</strong>
-    <span>Threads <b id="h-threads">0/0</b></span>
-    <span>Snags <b id="h-deaths">0</b></span>
-    <span>Time <b id="h-time">0.0</b></span>
-    <button type="button" id="b-mute" aria-pressed="false">Sound on</button>
-    <button type="button" id="b-pause">Pause</button>
-  </header>
-  <div id="board">
-    <canvas id="cvs" aria-label="Game board"></canvas>
-    <section id="panel" role="dialog" aria-labelledby="p-title">
-      <h1 id="p-title">Turncoat</h1>
-      <p id="p-text"></p>
-      <div id="p-actions"></div>
-      <ol id="p-levels"></ol>
-    </section>
+<body data-look="midnight">
+<main id="console">
+  <div class="side left">
+    <div id="stick" role="application" aria-label="Stick: drag to move"><i class="well"></i><b id="cap"></b></div>
+    <button type="button" class="pill" id="b-start"><span>Start</span></button>
   </div>
-  <p id="hint" aria-live="polite"></p>
-  <div id="touch">
-    <div id="pad" aria-label="Move"><i></i></div>
-    <button type="button" id="b-flip">Turn</button>
+  <div class="bezel">
+    <div id="screen">
+      <header id="hud">
+        <div><small>Level</small><b id="h-level">1</b></div>
+        <div><small>Pellets</small><b id="h-pellets">0/0</b></div>
+        <div><small>Deaths</small><b id="h-deaths">0</b></div>
+        <div><small>Time</small><b id="h-time">0.0</b></div>
+        <div><small>Best</small><b id="h-best">--</b></div>
+      </header>
+      <canvas id="cvs" aria-label="Game board"></canvas>
+      <p id="hint" aria-live="polite"></p>
+      <section id="menu" role="dialog" aria-labelledby="m-title">
+        <h1 id="m-title"></h1>
+        <div id="m-text"></div>
+        <div id="m-items"></div>
+      </section>
+    </div>
+    <div class="name">Turncoat</div>
+  </div>
+  <div class="side right">
+    <div id="buttons">
+      <button type="button" class="key a" id="b-a" aria-label="A: turn">A</button>
+      <button type="button" class="key b" id="b-b" aria-label="B: restart level">B</button>
+      <button type="button" class="key c" id="b-c" aria-label="C: menu">C</button>
+    </div>
+    <p class="legend"><b>A</b><span>turn</span><b>B</b><span>retry</span><b>C</b><span>menu</span></p>
   </div>
 </main>
 <script src="src/sim.js"></script>

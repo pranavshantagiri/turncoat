@@ -1,7 +1,7 @@
 /* Levels. Each map is 24 x 14 tiles:
      #  wall         .  floor        S  start        E  exit
-     o  thread       C  checkpoint   a  mustard buttonhole   b  plum buttonhole
-   Buttons: k is "a" mustard, "b" plum or "x" steel. T is the ticks per cycle (60 = 1 second)
+     o  pellet       C  checkpoint   a  yellow gate   b  pink gate
+   Buttons: k is "a" yellow, "b" pink or "x" steel. T is the ticks per cycle (60 = 1 second)
    and at is where in the cycle it begins, 0 to 1. Keep T a divisor of 480 so check.js can solve it.
    par is the target time in seconds. */
 (function (root) {
@@ -35,7 +35,7 @@
   }
 
   var LEVELS = [
-    { name: "First Fitting", par: 8, hint: "Buttons can't hurt you while you wear their colour. Space turns your coat.",
+    { name: "First Fitting", par: 8, hint: "Buttons can't hurt you while you wear their colour. Press A to turn.",
       map: [
         "", "", "", "",
         " ###################### ",
@@ -76,7 +76,7 @@
       foes: [].concat(curtain("b", 5, 6, 7), curtain("a", 18, 6, 7), spoke("a", 11.5, 6.5, 1, 4, 240, 0), spoke("b", 11.5, 6.5, 1, 4, 240, 0.25),
         spoke("a", 11.5, 6.5, 1, 4, 240, 0.5), spoke("b", 11.5, 6.5, 1, 4, 240, 0.75)) },
 
-    { name: "Buttonholes", par: 17, hint: "Buttonholes only let their own colour through, and you can't turn inside one.",
+    { name: "Buttonholes", par: 17, hint: "Gates only open for their own colour, and you can't turn inside one.",
       map: [
         "",
         " ###################### ",

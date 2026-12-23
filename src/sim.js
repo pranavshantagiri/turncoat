@@ -5,8 +5,11 @@
   var TILE = 24, COLS = 24, ROWS = 14;
   var SPEED = 2;            // pixels per tick, per axis
   var HALF = 8;             // half the patch's width
-  var HIT = 6;              // button collision radius (drawn slightly bigger)
-  var FLIP_COOLDOWN = 16;   // ticks between flips
+  var HURT = 7;             // half the part of the patch that can be hit: a pixel of mercy per side
+  var HIT = 5.5;            // button collision radius (drawn at 8)
+  var FLIP_COOLDOWN = 8;    // ticks between turns
+  var FLIP_BUFFER = 9;      // an early press is remembered this long
+  var NUDGE = 7;            // pixels off-line you can be and still get steered into an opening
   var DEATH_TICKS = 26;
   var CYCLE = 480;          // all button patterns repeat within this many ticks
 
@@ -15,20 +18,20 @@
 
   /* Turn a level definition into something fast to query. */
   function compile(def) {
-    var tiles = [], threads = [], checks = [], start = null, r, c;
+    var tiles = [], pellets = [], checks = [], start = null, r, c;
     for (r = 0; r < ROWS; r++) {
       var row = (def.map[r] || "").split("");
       for (c = 0; c < COLS; c++) {
         var ch = row[c] || " ";
         if (ch === "S" && !start) start = { x: center(c), y: center(r) };
-        if (ch === "o") threads.push({ x: center(c), y: center(r) });
+        if (ch === "o") pellets.push({ x: center(c), y: center(r) });
         if (ch === "C") checks.push({ c: c, r: r, x: center(c), y: center(r) });
         tiles.push(ch);
       }
     }
     if (!start) throw new Error(def.name + ": no S tile");
     if (def.start) start = { x: center(def.start[0]), y: center(def.start[1]) };
-    return { def: def, name: def.name, tiles: tiles, threads: threads, checks: checks,
+    return { def: def, name: def.name, tiles: tiles, pellets: pellets, checks: checks,
       start: start, foes: def.foes.map(compileFoe), memo: [] };
   }
 
@@ -82,8 +85,8 @@
     return true;
   }
 
-  function touches(x, y, px, py, r) {
-    var dx = Math.max(Math.abs(px - x) - HALF, 0), dy = Math.max(Math.abs(py - y) - HALF, 0);
+  function touches(x, y, px, py, r, half) {
+    var dx = Math.max(Math.abs(px - x) - half, 0), dy = Math.max(Math.abs(py - y) - half, 0);
     return dx * dx + dy * dy < r * r;
   }
 
@@ -93,19 +96,34 @@
     for (var i = 0; i < L.foes.length; i++) {
       if (L.foes[i].k === color) continue;
       var p = ps[i];
-      if (touches(x, y, p[0], p[1], HIT)) return true;
+      if (touches(x, y, p[0], p[1], HIT, HURT)) return true;
     }
     return false;
   }
 
   function create(L) {
-    return { L: L, t: 0, x: L.start.x, y: L.start.y, color: "a", cool: 0, dead: 0, deaths: 0,
+    return { L: L, t: 0, x: L.start.x, y: L.start.y, color: "a", cool: 0, want: 0, dead: 0, deaths: 0,
       got: 0, saved: 0, check: -1, done: false };
   }
 
   function count(mask) { var n = 0; while (mask) { n += mask & 1; mask >>= 1; } return n; }
 
-  /* Advance one tick. Returns the names of things that happened. */
+  /* Move along one axis, closing the last gap to a wall. If a corner is just in the way, slip round it. */
+  function slide(s, dx, dy, assist) {
+    var L = s.L, f, n, k, sx = dx ? 0 : 1, sy = dx ? 1 : 0;
+    for (f = 1; f > 0.2; f /= 2) if (fits(L, s.x + dx * f, s.y + dy * f, s.color)) { s.x += dx * f; s.y += dy * f; return; }
+    if (!assist) return;
+    for (n = 1; n <= NUDGE; n++) for (k = -1; k <= 1; k += 2)
+      if (fits(L, s.x + sx * n * k + dx, s.y + sy * n * k + dy, s.color) && fits(L, s.x + sx * k, s.y + sy * k, s.color)) {
+        s.x += sx * k; s.y += sy * k; return;
+      }
+  }
+  function axis(a, plus, minus) {
+    return typeof a === "number" && a ? Math.max(-1, Math.min(1, a)) : (plus ? 1 : 0) - (minus ? 1 : 0);
+  }
+
+  /* Advance one tick. Input is left/right/up/down, or ax/ay from -1 to 1 for a stick, plus flip on the press.
+     Returns the names of things that happened. */
   function step(s, input) {
     var L = s.L, ev = [];
     if (s.done) return ev;
@@ -114,28 +132,32 @@
     if (s.dead > 0) {
       if (--s.dead === 0) {
         var home = s.check < 0 ? L.start : L.checks[s.check];
-        s.x = home.x; s.y = home.y; s.got = s.saved; s.color = "a"; s.cool = 0;
+        s.x = home.x; s.y = home.y; s.got = s.saved; s.color = "a"; s.cool = 0; s.want = 0;
         ev.push("respawn");
       }
       return ev;
     }
-    if (input.flip) {
-      if (s.cool === 0 && fits(L, s.x, s.y, other(s.color))) {
-        s.color = other(s.color); s.cool = FLIP_COOLDOWN; ev.push("flip");
-      } else ev.push("noflip");
+    if (input.flip) s.want = FLIP_BUFFER;
+    if (s.want > 0) {
+      var open = fits(L, s.x, s.y, other(s.color));
+      if (s.cool === 0 && open) {
+        s.color = other(s.color); s.cool = FLIP_COOLDOWN; s.want = 0; ev.push("flip");
+      } else {
+        s.want--;
+        if (input.flip && !open) ev.push("noflip");
+      }
     }
-    var dx = (input.right ? SPEED : 0) - (input.left ? SPEED : 0);
-    var dy = (input.down ? SPEED : 0) - (input.up ? SPEED : 0);
-    if (dx && fits(L, s.x + dx, s.y, s.color)) s.x += dx;
-    if (dy && fits(L, s.x, s.y + dy, s.color)) s.y += dy;
+    var dx = axis(input.ax, input.right, input.left) * SPEED, dy = axis(input.ay, input.down, input.up) * SPEED;
+    if (dx) slide(s, dx, 0, !dy);
+    if (dy) slide(s, 0, dy, !dx);
 
     if (deadly(L, s.x, s.y, s.color, s.t)) {
       s.deaths++; s.dead = DEATH_TICKS; ev.push("death");
       return ev;
     }
-    for (var i = 0; i < L.threads.length; i++) {
-      if (!(s.got & (1 << i)) && touches(s.x, s.y, L.threads[i].x, L.threads[i].y, 6)) {
-        s.got |= 1 << i; ev.push("thread");
+    for (var i = 0; i < L.pellets.length; i++) {
+      if (!(s.got & (1 << i)) && touches(s.x, s.y, L.pellets[i].x, L.pellets[i].y, 6, HALF)) {
+        s.got |= 1 << i; ev.push("pellet");
       }
     }
     var here = tileAt(L, s.x, s.y);
@@ -146,7 +168,7 @@
         }
       }
     }
-    if (here === "E" && count(s.got) === L.threads.length) { s.done = true; ev.push("done"); }
+    if (here === "E" && count(s.got) === L.pellets.length) { s.done = true; ev.push("done"); }
     return ev;
   }
   function tileAtIndex(x, y) { return Math.floor(y / TILE) * COLS + Math.floor(x / TILE); }

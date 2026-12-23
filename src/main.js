@@ -1,138 +1,208 @@
-/* Input, sound, menus and saving. */
+/* Controls, sound, menus and saving. */
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var KEY = "turncoat.v1", STEP = 1000 / 60;
-  var save = load(), run = null, index = 0, playing = false, last = 0, acc = 0, flipAsked = false;
-  var touch = matchMedia("(pointer:coarse)").matches;
-  var held = {}, pad = {}, ac = null;
+  var KEY = "turncoat.v2", STEP = 1000 / 60, LOOKS = ["midnight", "arcade", "pocket"];
+  var OTHER = "https://pranavshantagiri.github.io/worlds-hardest-game-my-edition/";
+  var save = load(), run = null, index = 0, playing = false, back = null, last = 0, acc = 0, flip = false, ac = null;
+  var held = {}, stick = { x: 0, y: 0 }, gp = { x: 0, y: 0, was: {} }, menuDir = "", menuWait = 0;
 
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.best) return s; } catch (e) {}
-    return { best: {}, open: 1, mute: false };
+    return { best: {}, open: 1, mute: false, look: "midnight" };
   }
   function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
 
-  function tone(from, to, len, type, vol) {
+  /* ---- sound ---- */
+  function tone(from, to, len, type, vol, wait) {
     if (save.mute) return;
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)();
       if (ac.state === "suspended") ac.resume();
-      var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime;
+      var o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + (wait || 0);
       o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
       g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + len);
       o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + len);
     } catch (e) {}
   }
   var SOUND = {
-    flip: function () { tone(run.color === "a" ? 330 : 440, run.color === "a" ? 440 : 330, 0.07, "triangle", 0.16); },
-    thread: function () { tone(660, 990, 0.12, "triangle", 0.16); },
-    check: function () { tone(440, 660, 0.18, "sine", 0.16); },
-    death: function () { tone(210, 55, 0.24, "sawtooth", 0.1); },
-    done: function () { tone(440, 1320, 0.4, "triangle", 0.18); }
+    flip: function () { var up = run.color === "a"; tone(up ? 392 : 523, up ? 523 : 392, 0.07, "square", 0.05); },
+    noflip: function () { tone(120, 110, 0.06, "square", 0.05); },
+    pellet: function () { tone(523, 523, 0.05, "square", 0.05); tone(784, 784, 0.08, "square", 0.05, 0.05); },
+    check: function () { tone(440, 440, 0.07, "square", 0.05); tone(660, 660, 0.12, "square", 0.05, 0.07); },
+    death: function () { tone(420, 60, 0.32, "square", 0.06); },
+    done: function () { [523, 659, 784, 1047].forEach(function (f, i) { tone(f, f, 0.12, "square", 0.05, i * 0.09); }); },
+    move: function () { tone(330, 330, 0.03, "square", 0.03); }
   };
 
-  /* ---- menus ---- */
-  function panel(title, text, actions, levels) {
-    playing = false; document.querySelector("main").className = "menu";
-    $("panel").hidden = false; $("b-pause").hidden = true;
-    $("p-title").textContent = title; $("p-text").textContent = text;
-    $("p-actions").innerHTML = ""; $("p-levels").innerHTML = "";
-    actions.forEach(function (a) {
-      var b = document.createElement("button"); b.type = "button"; b.textContent = a[0]; b.onclick = a[1];
-      $("p-actions").appendChild(b);
+  /* ---- menus. Stick or arrows to pick, A or Start to choose, B or C to go back ---- */
+  function menu(title, text, items, opt) {
+    opt = opt || {}; playing = false; back = opt.back || null;
+    $("menu").hidden = false; $("menu").className = opt.small ? "small" : "";
+    $("m-title").textContent = title; $("m-text").innerHTML = text; // text is always written in this file
+    var box = $("m-items"); box.innerHTML = ""; box.className = opt.two ? "two" : "";
+    items.forEach(function (it) {
+      var b = document.createElement(it.href ? "a" : "button");
+      if (it.href) b.href = it.href; else { b.type = "button"; b.onclick = function () { if (it.go) it.go(); }; }
+      if (!it.go && !it.href) b.setAttribute("aria-disabled", "true");
+      b.appendChild(document.createTextNode(it.label));
+      if (it.note) { var e = document.createElement("em"); e.textContent = it.note; if (it.fast) e.className = "fast"; b.appendChild(e); }
+      b.onpointerenter = function () { b.focus({ preventScroll: true }); };
+      box.appendChild(b);
     });
-    if (levels) LEVELS.forEach(function (d, i) {
-      var li = document.createElement("li"), b = document.createElement("button"), best = save.best[i];
-      var n = document.createElement("span"), v = document.createElement("span");
-      n.textContent = (i + 1) + ". " + d.name; v.textContent = best ? best.toFixed(1) + "s" : "";
-      if (best && best <= d.par) { v.className = "par"; v.title = "Under the " + d.par + "s target"; }
-      b.type = "button"; b.disabled = i >= save.open; b.append(n, v); b.onclick = function () { begin(i); };
-      li.appendChild(b); $("p-levels").appendChild(li);
-    });
-    $("p-actions").firstChild.focus({ preventScroll: true });
+    box.children[opt.at || 0].focus({ preventScroll: true });
   }
-  function title() {
-    var next = 0; while (next < LEVELS.length - 1 && save.best[next]) next++;
-    panel("Turncoat", "Wear a button's colour and it can't touch you. Collect every spool of thread, then reach the green cloth. " +
-      (touch ? "Move with the left pad, turn your coat with the Turn button." : "Move with arrows or WASD, turn your coat with Space."),
-      [[next || save.best[0] ? "Continue" : "Start", function () { begin(next); }]], true);
+  function nextLevel() { var n = 0; while (n < LEVELS.length - 1 && save.best[n]) n++; return n; }
+  function home(at) {
+    menu("Turncoat", "<p>Match a button's colour and it can't touch you.</p>", [
+      { label: save.best[0] ? "Continue" : "Play", go: function () { begin(nextLevel()); } },
+      { label: "Levels", go: levels },
+      { label: "How to play", go: help },
+      { label: "Look", note: save.look, go: function () { save.look = LOOKS[(LOOKS.indexOf(save.look) + 1) % LOOKS.length]; store(); applyLook(); home(3); } },
+      { label: "Sound", note: save.mute ? "off" : "on", go: function () { save.mute = !save.mute; store(); home(4); } },
+      { label: "Where it came from", go: about }], { at: typeof at === "number" ? at : 0 });
+  }
+  function levels() {
+    menu("Levels", "", LEVELS.map(function (d, i) {
+      var best = save.best[i], open = i < save.open;
+      return { label: (i + 1) + " " + d.name, note: best ? best.toFixed(1) : open ? "" : "locked", fast: best && best <= d.par, go: open ? function () { begin(i); } : null };
+    }), { small: true, two: true, at: nextLevel(), back: home });
+  }
+  function help() {
+    menu("How to play", "<p>You have two sides, yellow and pink. Buttons that match you turn into empty rings and pass through you. The other colour kills. Steel always kills.</p>" +
+      "<p>Eat every pellet, then get to the chequered exit. Striped gates open only for their own colour.</p>" +
+      "<p>Move: stick, arrows or WASD<br>Turn: A or Space<br>Retry: B or R<br>Pause: Start or Esc</p>", [{ label: "Back", go: home }], { small: true, back: home });
+  }
+  function about() {
+    menu("Where it came from", "<p>Turncoat grew out of my World's Hardest Game. The bones are the same: a square, a maze, patrols that never change their pattern, things to collect, checkpoints and a death count.</p>" +
+      "<p>There, the only answer to a patrol is to wait for a gap. I wanted a second answer, so here you can turn and walk straight through. Every level is built so that dodging alone won't finish it.</p>",
+      [{ label: "Play World's Hardest Game", href: OTHER }, { label: "Back", go: home }], { small: true, back: home });
   }
   function pause() {
-    if (playing) panel("Paused", LEVELS[index].name + ", target " + LEVELS[index].par + "s",
-      [["Resume", resume], ["Restart level", function () { begin(index); }], ["All levels", title]]);
+    if (!playing) return;
+    menu("Paused", "<p>" + (index + 1) + ". " + LEVELS[index].name + ", target " + LEVELS[index].par + "s</p>", [
+      { label: "Resume", go: resume }, { label: "Restart level", go: function () { begin(index); } },
+      { label: "Levels", go: levels }, { label: "Main menu", go: home }], { small: true, back: resume });
   }
   function finish() {
     var sec = run.t / 60, d = LEVELS[index], old = save.best[index], more = index < LEVELS.length - 1;
     if (!old || sec < old) save.best[index] = sec;
     save.open = Math.max(save.open, Math.min(index + 2, LEVELS.length)); store();
-    var text = sec.toFixed(1) + "s with " + run.deaths + (run.deaths === 1 ? " snag. " : " snags. ") +
-      (sec <= d.par ? "Under the " + d.par + "s target." : "Target is " + d.par + "s.") + (old && sec < old ? " New best." : "");
-    var again = ["Play again", function () { begin(index); }], all = ["All levels", title];
-    panel(more ? d.name + " done" : "All sewn up", text,
-      more ? [["Next level", function () { begin(index + 1); }], again, all] : [all, again]);
+    var text = "<p>" + sec.toFixed(1) + "s, " + run.deaths + (run.deaths === 1 ? " death" : " deaths") + "</p><p>" +
+      (sec <= d.par ? "Beat the " + d.par + "s target" : "Target " + d.par + "s") + (old && sec < old ? ". New best" : "") + "</p>";
+    var again = { label: "Play again", go: function () { begin(index); } }, all = { label: "Levels", go: levels };
+    menu(more ? "Level clear" : "You beat it", text, more ? [{ label: "Next level", go: function () { begin(index + 1); } }, again, all] : [all, again], { small: true, back: levels });
   }
+  function applyLook() { document.body.dataset.look = save.look; setLook(save.look); }
 
-  /* ---- running ---- */
-  function begin(i) { index = i; run = Sim.create(Sim.compile(LEVELS[i])); $("hint").textContent = touch ? LEVELS[i].hint.replace("Space turns", "The Turn button turns") : LEVELS[i].hint; resume(); }
+  /* ---- playing ---- */
+  function begin(i) { index = i; run = Sim.create(Sim.compile(LEVELS[i])); $("hint").textContent = LEVELS[i].hint; resume(); }
   function resume() {
-    $("panel").hidden = true; $("b-pause").hidden = false; document.querySelector("main").className = "";
-    if (document.activeElement) document.activeElement.blur();
-    held = {}; pad = {}; flipAsked = false; last = 0; acc = 0; playing = true; hud();
+    $("menu").hidden = true; if (document.activeElement) document.activeElement.blur();
+    flip = false; last = 0; acc = 0; playing = true; hud();
   }
   function hud() {
-    $("h-name").textContent = (index + 1) + ". " + LEVELS[index].name;
-    $("h-threads").textContent = Sim.count(run.got) + "/" + run.L.threads.length;
-    $("h-deaths").textContent = run.deaths; $("h-time").textContent = (run.t / 60).toFixed(1);
+    var b = save.best[index];
+    $("hint").className = run.t > 300 ? "gone" : ""; $("h-level").textContent = index + 1; $("h-pellets").textContent = Sim.count(run.got) + "/" + run.L.pellets.length;
+    $("h-deaths").textContent = run.deaths; $("h-time").textContent = (run.t / 60).toFixed(1); $("h-best").textContent = b ? b.toFixed(1) : "--";
+  }
+  function clamp(n) { return Math.max(-1, Math.min(1, n)); }
+  function aim() {
+    return { x: clamp((held.right ? 1 : 0) - (held.left ? 1 : 0) + stick.x + gp.x), y: clamp((held.down ? 1 : 0) - (held.up ? 1 : 0) + stick.y + gp.y) };
   }
   function frame(now) {
     requestAnimationFrame(frame);
-    if (!playing) return;
+    pollGamepad();
+    var a = aim();
+    if (!stickHeld) { $("cap").style.setProperty("--x", a.x && a.y ? a.x * 0.72 : a.x); $("cap").style.setProperty("--y", a.x && a.y ? a.y * 0.72 : a.y); }
+    if (!playing) { steerMenu(a, now); return; }
     acc += last ? Math.min(now - last, 100) : 0; last = now;
-    while (acc >= STEP && playing) {
+    while (acc >= STEP) {
       acc -= STEP;
-      var ev = Sim.step(run, { left: held.left || pad.left, right: held.right || pad.right, up: held.up || pad.up, down: held.down || pad.down, flip: flipAsked });
-      // a press during the cooldown waits for it, so quick double turns aren't lost
-      if (ev.indexOf("noflip") < 0 || run.cool === 0) flipAsked = false;
+      var ev = Sim.step(run, { ax: a.x, ay: a.y, flip: flip }); flip = false;
       ev.forEach(function (e) { if (SOUND[e]) SOUND[e](); });
+      if (ev.indexOf("death") >= 0) buzz(60);
       if (run.done) { draw(run); hud(); finish(); return; }
     }
-    draw(run); hud();
+    draw(run, a.x || a.y ? [Math.sign(a.x), Math.sign(a.y)] : null); hud();
   }
 
-  /* ---- input ---- */
-  var CODES = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down" };
+  /* ---- controls ---- */
+  function steerMenu(a, now) {
+    var d = Math.abs(a.y) > 0.5 ? (a.y < 0 ? "up" : "down") : Math.abs(a.x) > 0.5 ? (a.x < 0 ? "left" : "right") : "";
+    if (!d) { menuDir = ""; return; }
+    if (d === menuDir && now < menuWait) return;
+    menuWait = now + (d === menuDir ? 140 : 380); menuDir = d;
+    var box = $("m-items"), all = Array.prototype.slice.call(box.children), at = Math.max(0, all.indexOf(document.activeElement));
+    var wide = getComputedStyle(box).gridTemplateColumns.split(" ").length, to = at + { up: -wide, down: wide, left: wide > 1 ? -1 : 0, right: wide > 1 ? 1 : 0 }[d];
+    if (wide === 1) to = (to + all.length) % all.length;
+    if (all[to] && to !== at) { all[to].focus({ preventScroll: true }); SOUND.move(); }
+  }
+  function choose() { var el = document.activeElement; if (!el || el.parentNode !== $("m-items")) el = $("m-items").firstChild; el.click(); }
+  function buzz(ms) { if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
+  function press(k) {
+    if (k === "a") { if (playing) flip = true; else choose(); }
+    else if (k === "b") { if (playing) begin(index); else if (back) back(); }
+    else if (k === "c") { if (playing) pause(); else if (back) back(); }
+    else if (playing) pause(); else choose();
+  }
+  var BUTTON = { a: $("b-a"), b: $("b-b"), c: $("b-c"), start: $("b-start") };
+  function down(k) { BUTTON[k].classList.add("down"); press(k); }
+  function up(k) { BUTTON[k].classList.remove("down"); }
+  Object.keys(BUTTON).forEach(function (k) {
+    var b = BUTTON[k];
+    b.addEventListener("pointerdown", function (e) { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (x) {} buzz(12); down(k); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) { b.addEventListener(n, function () { up(k); }); });
+    b.addEventListener("click", function (e) { if (e.detail === 0) press(k); }); // screen readers and Enter
+    b.tabIndex = -1;
+  });
+
+  var DIR = { ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "up", KeyW: "up", ArrowDown: "down", KeyS: "down" };
+  var KEYS = { Space: "a", KeyJ: "a", KeyR: "b", KeyK: "b", KeyL: "c", Escape: "c", KeyP: "start", Enter: "start" };
   addEventListener("keydown", function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.code === "Escape" || e.code === "KeyP") { if (playing) pause(); else if (run && $("p-title").textContent === "Paused") resume(); return; }
-    if (!playing) return;
-    if (CODES[e.code]) { held[CODES[e.code]] = true; e.preventDefault(); }
-    else if (e.code === "Space") { if (!e.repeat) flipAsked = true; e.preventDefault(); }
-    else if (e.code === "KeyR" && !e.repeat) begin(index);
+    if (DIR[e.code]) { held[DIR[e.code]] = true; e.preventDefault(); }
+    else if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) down(KEYS[e.code]); }
   });
   addEventListener("keyup", function (e) {
-    if (CODES[e.code]) held[CODES[e.code]] = false;
-    if (playing && e.code === "Space") e.preventDefault();
+    if (DIR[e.code]) held[DIR[e.code]] = false;
+    else if (KEYS[e.code]) { e.preventDefault(); up(KEYS[e.code]); }
   });
-  addEventListener("blur", pause);
-  document.addEventListener("visibilitychange", function () { if (document.hidden) pause(); });
+  function rest() { held = {}; pause(); Object.keys(BUTTON).forEach(up); }
+  addEventListener("blur", rest);
+  document.addEventListener("visibilitychange", function () { if (document.hidden) rest(); });
+  addEventListener("contextmenu", function (e) { if (e.target.closest("#stick,.key,.pill")) e.preventDefault(); });
 
-  var stick = $("pad"), knob = stick.firstElementChild;
-  function steer(e) {
-    var b = stick.getBoundingClientRect(), x = e.clientX - b.left - b.width / 2, y = e.clientY - b.top - b.height / 2;
-    var d = Math.hypot(x, y), m = Math.min(d, 48) / (d || 1), on = d > 12;
-    pad = { left: on && x < -d * 0.38, right: on && x > d * 0.38, up: on && y < -d * 0.38, down: on && y > d * 0.38 };
-    knob.style.transform = "translate(" + x * m + "px," + y * m + "px)";
+  /* A round stick made square, so a full diagonal is as fast as two keys. Near-straight pushes snap straight. */
+  function shape(x, y) {
+    var d = Math.hypot(x, y); if (d < 0.22) return { x: 0, y: 0 };
+    var big = Math.max(Math.abs(x), Math.abs(y)), power = Math.min(1, d / 0.7) / big; x *= power; y *= power;
+    if (Math.abs(x) < 0.38 * Math.abs(y)) x = 0; else if (Math.abs(y) < 0.38 * Math.abs(x)) y = 0;
+    return { x: x, y: y };
   }
-  function letGo() { pad = {}; knob.style.transform = ""; }
-  stick.addEventListener("pointerdown", function (e) { e.preventDefault(); stick.setPointerCapture(e.pointerId); steer(e); });
-  stick.addEventListener("pointermove", function (e) { if (stick.hasPointerCapture(e.pointerId)) steer(e); });
-  stick.addEventListener("pointerup", letGo); stick.addEventListener("pointercancel", letGo);
-  $("b-flip").addEventListener("pointerdown", function (e) { e.preventDefault(); flipAsked = true; });
+  var base = $("stick"), stickHeld = false;
+  function drag(e) {
+    var r = base.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / (r.width * 0.3), y = (e.clientY - r.top - r.height / 2) / (r.height * 0.3);
+    var d = Math.max(1, Math.hypot(x, y)); x /= d; y /= d; stick = shape(x, y);
+    $("cap").style.setProperty("--x", x); $("cap").style.setProperty("--y", y);
+  }
+  base.addEventListener("pointerdown", function (e) { e.preventDefault(); stickHeld = true; base.classList.add("held"); try { base.setPointerCapture(e.pointerId); } catch (x) {} drag(e); });
+  base.addEventListener("pointermove", function (e) { if (stickHeld) drag(e); });
+  ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) {
+    base.addEventListener(n, function () { stickHeld = false; base.classList.remove("held"); stick = { x: 0, y: 0 }; });
+  });
 
-  function muteLabel() { $("b-mute").textContent = save.mute ? "Sound off" : "Sound on"; $("b-mute").setAttribute("aria-pressed", save.mute); }
-  $("b-mute").onclick = function () { save.mute = !save.mute; store(); muteLabel(); this.blur(); };
-  $("b-pause").onclick = pause;
+  /* A real controller works too. */
+  function pollGamepad() {
+    var p = navigator.getGamepads && Array.prototype.find.call(navigator.getGamepads(), Boolean);
+    if (!p) { gp.x = gp.y = 0; return; }
+    var on = function (i) { return p.buttons[i] && p.buttons[i].pressed; }, s = shape(p.axes[0] || 0, p.axes[1] || 0);
+    gp.x = clamp(s.x + (on(15) ? 1 : 0) - (on(14) ? 1 : 0)); gp.y = clamp(s.y + (on(13) ? 1 : 0) - (on(12) ? 1 : 0));
+    var now = { a: on(0), b: on(1), c: on(2) || on(3), start: on(9) };
+    Object.keys(now).forEach(function (k) { if (now[k] && !gp.was[k]) down(k); else if (!now[k] && gp.was[k]) up(k); });
+    gp.was = now;
+  }
 
-  muteLabel(); title(); requestAnimationFrame(frame);
+  if (LOOKS.indexOf(save.look) < 0) save.look = LOOKS[0];
+  applyLook(); home(); requestAnimationFrame(frame);
 })();

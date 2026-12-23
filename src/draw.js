@@ -2,99 +2,102 @@
 (function (root) {
   "use strict";
   var S = root.Sim, T = S.TILE, W = S.COLS * T, H = S.ROWS * T;
-  var COAT = { a: "#e2a42b", b: "#7a2c63" }, TRIM = { a: "#5c3c05", b: "#f0cfe4" };
-  var cvs = document.getElementById("cvs"), ctx = cvs.getContext("2d"), cloth = null, clothOf = null;
+  var COAT = { a: "#ffd21f", b: "#ff4b9b" };
+  var LOOKS = {
+    midnight: { bg: "#07060f", wall: "#3346ff", safe: "#0d2f2c", exit: "#2fe08c", steel: "#cfd4e6", pellet: "#ffffff" },
+    arcade: { bg: "#12040a", wall: "#ff5a2b", safe: "#33222c", exit: "#5cf0ff", steel: "#d8d0d0", pellet: "#ffffff" },
+    pocket: { bg: "#0b1a10", wall: "#6fae57", safe: "#1f3d22", exit: "#d9ff5c", steel: "#d5e6c8", pellet: "#eaffd0" }
+  };
+  /* 8 x 8 sprites, two board pixels per dot. */
+  var ART = {
+    a: ["..####..", ".######.", "##.##.##", "########", "########", "##.##.##", ".######.", "..####.."],
+    b: ["..####..", ".######.", "########", "#..##..#", "#..##..#", "########", ".######.", "..####.."],
+    ring: ["..####..", ".#....#.", "#......#", "#......#", "#......#", "#......#", ".#....#.", "..####.."],
+    x: ["#..##..#", ".######.", ".##..##.", "##.##.##", "##.##.##", ".##..##.", ".######.", "#..##..#"],
+    pellet: [".####.", "######", "######", "######", "######", ".####."]
+  };
+  var cvs = document.getElementById("cvs"), ctx = cvs.getContext("2d"), look = LOOKS.midnight, floor = null, floorOf = null, face = [0, 0];
 
-  function isWall(ch) { return ch === " " || ch === "#"; }
-
+  function solid(ch) { return ch === " " || ch === "#"; }
   function resize() {
     var w = Math.round((cvs.clientWidth || W) * (root.devicePixelRatio || 1));
-    if (cvs.width !== w) { cvs.width = w; cvs.height = Math.round(w * H / W); cloth = null; }
+    if (cvs.width !== w) { cvs.width = w; cvs.height = Math.round(w * H / W); floor = null; }
   }
 
-  /* The floor never changes within a level, so paint it once. */
-  function paintCloth(L) {
-    cloth = document.createElement("canvas"); cloth.width = cvs.width; cloth.height = cvs.height; clothOf = L;
-    var g = cloth.getContext("2d"), k = cvs.width / W, c, r, i;
-    g.scale(k, k); g.fillStyle = "#18352f"; g.fillRect(0, 0, W, H);
-    function at(c, r) { return c < 0 || r < 0 || c >= S.COLS || r >= S.ROWS ? " " : L.tiles[r * S.COLS + c]; }
-    for (r = 0; r < S.ROWS; r++) for (c = 0; c < S.COLS; c++) if (!isWall(at(c, r))) {
-      g.fillStyle = "#0f231f"; g.fillRect(c * T - 1, r * T + 3, T + 5, T + 3);
-    }
-    for (r = 0; r < S.ROWS; r++) for (c = 0; c < S.COLS; c++) {
-      var ch = at(c, r), x = c * T, y = r * T;
-      if (isWall(ch)) continue;
-      g.fillStyle = ch === "S" || ch === "C" || ch === "E" ? "#b9cdb8" : "#e6dcc6";
-      g.fillRect(x, y, T + 0.5, T + 0.5);
-      g.fillStyle = "rgba(70,55,25,.07)";
-      for (i = 0; i < T; i += 4) { g.fillRect(x + i, y, 1, T); g.fillRect(x, y + i, T, 1); }
-    }
-    g.strokeStyle = "#8d7f62"; g.lineWidth = 1.2; g.setLineDash([4, 4]); g.beginPath();
-    for (r = 0; r < S.ROWS; r++) for (c = 0; c < S.COLS; c++) {
-      if (isWall(at(c, r))) continue;
-      var X = c * T, Y = r * T;
-      if (isWall(at(c, r - 1))) { g.moveTo(X, Y + 2.5); g.lineTo(X + T, Y + 2.5); }
-      if (isWall(at(c, r + 1))) { g.moveTo(X, Y + T - 2.5); g.lineTo(X + T, Y + T - 2.5); }
-      if (isWall(at(c - 1, r))) { g.moveTo(X + 2.5, Y); g.lineTo(X + 2.5, Y + T); }
-      if (isWall(at(c + 1, r))) { g.moveTo(X + T - 2.5, Y); g.lineTo(X + T - 2.5, Y + T); }
-    }
-    g.stroke();
+  /* The maze never changes within a level, so paint it once. Growing the floor and filling it in
+     again, smaller each time, leaves the double neon outline. */
+  function paintFloor(L) {
+    floor = document.createElement("canvas"); floor.width = cvs.width; floor.height = cvs.height; floorOf = L;
+    var g = floor.getContext("2d"), k = cvs.width / W;
+    g.scale(k, k); g.fillStyle = look.bg; g.fillRect(0, 0, W, H);
+    [[7, look.wall], [5.4, look.bg], [3, look.wall], [1.4, look.bg]].forEach(function (p) {
+      g.fillStyle = p[1]; g.beginPath();
+      L.tiles.forEach(function (ch, i) {
+        if (!solid(ch)) g.roundRect((i % S.COLS) * T - p[0], (i / S.COLS | 0) * T - p[0], T + p[0] * 2, T + p[0] * 2, p[0]);
+      });
+      g.fill();
+    });
+    L.tiles.forEach(function (ch, i) {
+      if (ch !== "S" && ch !== "C" && ch !== "E") return;
+      g.fillStyle = look.safe; g.fillRect((i % S.COLS) * T, (i / S.COLS | 0) * T, T + 0.3, T + 0.3);
+    });
   }
 
-  function dot(x, y, r, fill) { ctx.fillStyle = fill; ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.fill(); }
-
-  /* Mustard has four holes, plum has two, steel has a cross: readable without colour. */
-  function button(k, x, y, safe) {
-    if (k === "x") {
-      dot(x, y, 7.5, "#1b1a17"); ctx.strokeStyle = "#dfe5e6"; ctx.lineWidth = 1.8; ctx.beginPath();
-      ctx.moveTo(x - 3, y - 3); ctx.lineTo(x + 3, y + 3); ctx.moveTo(x + 3, y - 3); ctx.lineTo(x - 3, y + 3); ctx.stroke();
-      return;
+  function sprite(art, x, y, color, dot) {
+    var n = art.length, d = dot || 2; ctx.fillStyle = color;
+    x -= n * d / 2; y -= n * d / 2;
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (art[r][c] === "#") {
+      var e = c; while (art[r][e + 1] === "#") e++;
+      ctx.fillRect(x + c * d, y + r * d, (e - c + 1) * d, d + 0.15); c = e;
     }
-    ctx.globalAlpha = safe ? 0.45 : 1;
-    dot(x, y, 7.5, "#1b1a17"); dot(x, y, 6.4, COAT[k]);
-    if (k === "a") { dot(x - 2, y - 2, 1.1, TRIM.a); dot(x + 2, y - 2, 1.1, TRIM.a); dot(x - 2, y + 2, 1.1, TRIM.a); dot(x + 2, y + 2, 1.1, TRIM.a); }
-    else { dot(x - 2.2, y, 1.3, TRIM.b); dot(x + 2.2, y, 1.3, TRIM.b); }
-    ctx.globalAlpha = 1;
-  }
-
-  function spool(x, y) {
-    ctx.fillStyle = "#1b1a17"; ctx.fillRect(x - 6, y - 7, 12, 14);
-    ctx.fillStyle = "#c9352b"; ctx.fillRect(x - 4, y - 4, 8, 8);
-    ctx.fillStyle = "#e9c9a0"; ctx.fillRect(x - 5, y - 6, 10, 2.5); ctx.fillRect(x - 5, y + 3.5, 10, 2.5);
   }
 
   function patch(s) {
-    var h = S.HALF, squash = s.cool > S.FLIP_COOLDOWN - 6 ? Math.abs(s.cool - (S.FLIP_COOLDOWN - 3)) / 3 : 1;
-    if (s.dead) squash = s.dead / S.DEATH_TICKS;
-    ctx.save(); ctx.translate(s.x, s.y); ctx.scale(Math.max(squash, 0.08), s.dead ? squash : 1);
-    ctx.fillStyle = "#1b1a17"; ctx.fillRect(-h - 1, -h - 1, h * 2 + 2, h * 2 + 2);
-    ctx.fillStyle = s.dead ? "#c9352b" : COAT[s.color]; ctx.fillRect(-h + 0.5, -h + 0.5, h * 2 - 1, h * 2 - 1);
-    ctx.strokeStyle = TRIM[s.color]; ctx.lineWidth = 1.2; ctx.setLineDash([2.6, 1.8]); ctx.strokeRect(-h + 3, -h + 3, h * 2 - 6, h * 2 - 6);
+    var h = S.HALF, squash = s.cool > 0 ? Math.max(0.15, Math.abs(s.cool - 4) / 4) : 1;
+    if (s.dead) {
+      var far = (S.DEATH_TICKS - s.dead) * 1.1, size = Math.max(0.5, s.dead / S.DEATH_TICKS * 6);
+      ctx.fillStyle = COAT[s.color];
+      for (var i = 0; i < 8; i++) ctx.fillRect(s.x + Math.cos(i * 0.785) * far - size / 2, s.y + Math.sin(i * 0.785) * far - size / 2, size, size);
+      return;
+    }
+    ctx.save(); ctx.translate(s.x, s.y); ctx.scale(squash, 1);
+    ctx.fillStyle = COAT[s.color]; ctx.fillRect(-h, -h, h * 2, h * 2);
+    ctx.fillStyle = "#fff"; ctx.fillRect(-6, -5, 5, 7); ctx.fillRect(1, -5, 5, 7);
+    ctx.fillStyle = "#07060f"; ctx.fillRect(-4.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3); ctx.fillRect(2.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3);
     ctx.restore();
   }
 
-  function draw(s) {
-    var L = s.L; resize();
-    if (!cloth || clothOf !== L) paintCloth(L);
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cloth, 0, 0);
+  function draw(s, dir) {
+    var L = s.L, t = s.t; resize();
+    if (dir) face = dir;
+    if (!floor || floorOf !== L) paintFloor(L);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(floor, 0, 0);
     ctx.scale(cvs.width / W, cvs.width / W);
-    var ready = S.count(s.got) === L.threads.length;
+    var ready = S.count(s.got) === L.pellets.length, blink = t % 40 < 26;
     L.tiles.forEach(function (ch, i) {
-      var x = (i % S.COLS) * T, y = Math.floor(i / S.COLS) * T;
+      var x = (i % S.COLS) * T, y = (i / S.COLS | 0) * T, j;
       if (ch === "a" || ch === "b") {
-        ctx.globalAlpha = ch === s.color ? 0.3 : 1;
-        ctx.fillStyle = COAT[ch]; ctx.fillRect(x, y, T, T);
-        ctx.fillStyle = TRIM[ch];
-        if (ch === "a") { ctx.fillRect(x + 6, y + 5, 2, 14); ctx.fillRect(x + 16, y + 5, 2, 14); } else ctx.fillRect(x + 11, y + 5, 2, 14);
+        ctx.fillStyle = COAT[ch];
+        if (ch === s.color) for (j = 2; j < T; j += 8) { ctx.fillRect(x + 1, y + j, 2, 4); ctx.fillRect(x + T - 3, y + j, 2, 4); }
+        else if (ch === "a") for (j = 1; j < T; j += 6) ctx.fillRect(x, y + j, T, 4);
+        else for (j = 1; j < T; j += 6) ctx.fillRect(x + j, y, 4, T);
+      } else if (ch === "E") {
+        ctx.globalAlpha = ready ? (blink ? 0.85 : 0.5) : 0.22; ctx.fillStyle = look.exit;
+        for (j = 0; j < 9; j++) if ((j + (i % S.COLS) + (i / S.COLS | 0)) % 2) ctx.fillRect(x + (j % 3) * 8, y + (j / 3 | 0) * 8, 8, 8);
         ctx.globalAlpha = 1;
-      } else if (ch === "E" && ready) { ctx.fillStyle = "#86b98a"; ctx.fillRect(x, y, T, T); }
+      }
     });
     L.checks.forEach(function (c, i) {
-      ctx.strokeStyle = i === s.check ? "#c9352b" : "#6e8a70"; ctx.lineWidth = 2; ctx.strokeRect(c.x - 6, c.y - 6, 12, 12);
+      ctx.strokeStyle = look.exit; ctx.globalAlpha = i === s.check ? 1 : 0.4; ctx.lineWidth = 2; ctx.strokeRect(c.x - 6, c.y - 6, 12, 12); ctx.globalAlpha = 1;
     });
-    L.threads.forEach(function (o, i) { if (!(s.got & (1 << i))) spool(o.x, o.y); });
-    S.positions(L, s.t).forEach(function (p, i) { var k = L.foes[i].k; button(k, p[0], p[1], k === s.color); });
+    L.pellets.forEach(function (o, i) { if (!(s.got & (1 << i))) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6); });
+    S.positions(L, t).forEach(function (p, i) {
+      var k = L.foes[i].k;
+      // your own colour turns into an empty ring: nothing there to hit
+      if (k === s.color) sprite(ART.ring, p[0], p[1], COAT[k]); else sprite(ART[k], p[0], p[1], k === "x" ? look.steel : COAT[k]);
+    });
     patch(s);
   }
   root.draw = draw;
+  root.setLook = function (name) { look = LOOKS[name] || LOOKS.midnight; floor = null; };
 })(window);
