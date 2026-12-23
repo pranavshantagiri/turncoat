@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var KEY = "whg-my-edition.v1", STEP = 1000 / 60;
+  var KEY = "turncoat.v1", STEP = 1000 / 60;
   var save = load(), run = null, index = 0, playing = false, last = 0, acc = 0, flipAsked = false;
   var touch = matchMedia("(pointer:coarse)").matches;
   var held = {}, pad = {}, ac = null;
@@ -54,7 +54,7 @@
   }
   function title() {
     var next = 0; while (next < LEVELS.length - 1 && save.best[next]) next++;
-    panel("World's Hardest Game (My Edition)", "Wear a button's colour and it can't touch you. Collect every spool of thread, then reach the green cloth. " +
+    panel("Turncoat", "Wear a button's colour and it can't touch you. Collect every spool of thread, then reach the green cloth. " +
       (touch ? "Move with the left pad, turn your coat with the Turn button." : "Move with arrows or WASD, turn your coat with Space."),
       [[next || save.best[0] ? "Continue" : "Start", function () { begin(next); }]], true);
   }

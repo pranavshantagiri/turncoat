@@ -1,8 +1,8 @@
-# World's Hardest Game (My Edition)
+# Turncoat
 
 A hard little dodging game for the browser. You are a patch of cloth with two sides, mustard and plum. Buttons of the colour you're wearing pass straight over you. The other colour ends your run, and steel buttons always do.
 
-**Play:** https://pranavshantagiri.github.io/worlds-hardest-game-my-edition/
+**Play:** https://pranavshantagiri.github.io/turncoat/
 
 Collect every spool of thread, then reach the green cloth. There are eight levels, each with a target time.
 

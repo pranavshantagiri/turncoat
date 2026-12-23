@@ -18,7 +18,7 @@ button:focus-visible{outline:3px solid var(--mustard);outline-offset:3px}
 #cvs{display:block;width:100%;aspect-ratio:24/14;touch-action:none}
 #panel{position:absolute;inset:0;overflow:auto;padding:clamp(14px,4%,44px);background:var(--wool);display:flex;flex-direction:column;
   align-items:flex-start;outline:2px dashed var(--linen);outline-offset:-10px}
-#panel h1{margin:auto 0 0;font-size:clamp(30px,5vw,54px);line-height:1.05;font-weight:700}
+#panel h1{margin:auto 0 0;font-size:clamp(32px,7vw,68px);line-height:1.05;font-weight:700}
 #panel p{max-width:46ch;margin:10px 0 16px}
 #p-actions{display:flex;flex-wrap:wrap;gap:12px}
 #p-actions button{padding:9px 20px;background:var(--mustard);color:var(--ink);font-weight:700}
