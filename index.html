@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Turncoat</title>
+<meta name="description" content="A hard little dodging game. Wear a button's colour and it can't touch you.">
+<meta name="author" content="Pranav Shantagiri">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header id="hud">
+    <strong id="h-name">Turncoat</strong>
+    <span>Threads <b id="h-threads">0/0</b></span>
+    <span>Snags <b id="h-deaths">0</b></span>
+    <span>Time <b id="h-time">0.0</b></span>
+    <button type="button" id="b-mute" aria-pressed="false">Sound on</button>
+    <button type="button" id="b-pause">Pause</button>
+  </header>
+  <div id="board">
+    <canvas id="cvs" aria-label="Game board"></canvas>
+    <section id="panel" role="dialog" aria-labelledby="p-title">
+      <h1 id="p-title">Turncoat</h1>
+      <p id="p-text"></p>
+      <div id="p-actions"></div>
+      <ol id="p-levels"></ol>
+    </section>
+  </div>
+  <p id="hint" aria-live="polite"></p>
+  <div id="touch">
+    <div id="pad" aria-label="Move"><i></i></div>
+    <button type="button" id="b-flip">Turn</button>
+  </div>
+</main>
+<script src="src/sim.js"></script>
+<script src="src/levels.js"></script>
+<script src="src/draw.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>
