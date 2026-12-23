@@ -14,6 +14,10 @@
     b: ["..####..", ".######.", "########", "#..##..#", "#..##..#", "########", ".######.", "..####.."],
     ring: ["..####..", ".#....#.", "#......#", "#......#", "#......#", "#......#", ".#....#.", "..####.."],
     x: ["#..##..#", ".######.", ".##..##.", "##.##.##", "##.##.##", ".##..##.", ".######.", "#..##..#"],
+    // a pellet with the holes of the buttons it goes with
+    pa: [".####.", "#.##.#", "######", "######", "#.##.#", ".####."],
+    pb: [".####.", "######", "#.##.#", "#.##.#", "######", ".####."],
+    faint: ["..#..#..", "........", "#......#", "........", "........", "#......#", "........", "..#..#.."],
     pellet: [".####.", "######", "######", "######", "######", ".####."]
   };
   var cvs = document.getElementById("cvs"), ctx = cvs.getContext("2d"), look = LOOKS.midnight, floor = null, floorOf = null, face = [0, 0];
@@ -81,6 +85,11 @@
         if (ch === s.color) for (j = 2; j < T; j += 8) { ctx.fillRect(x + 1, y + j, 2, 4); ctx.fillRect(x + T - 3, y + j, 2, 4); }
         else if (ch === "a") for (j = 1; j < T; j += 6) ctx.fillRect(x, y + j, T, 4);
         else for (j = 1; j < T; j += 6) ctx.fillRect(x + j, y, 4, T);
+      } else if (ch === "A" || ch === "B") {
+        ctx.fillStyle = COAT[ch.toLowerCase()]; ctx.globalAlpha = 0.3; ctx.fillRect(x, y, T + 0.2, T + 0.2); ctx.globalAlpha = 0.75;
+        // yellow dye is dotted, pink dye is dashed
+        for (j = 0; j < 4; j++) { var ox = x + (j % 2) * 12 + 4, oy = y + (j / 2 | 0) * 12 + 4; ctx.fillRect(ox, oy, ch === "A" ? 4 : 8, ch === "A" ? 4 : 2); }
+        ctx.globalAlpha = 1;
       } else if (ch === "E") {
         ctx.globalAlpha = ready ? (blink ? 0.85 : 0.5) : 0.22; ctx.fillStyle = look.exit;
         for (j = 0; j < 9; j++) if ((j + (i % S.COLS) + (i / S.COLS | 0)) % 2) ctx.fillRect(x + (j % 3) * 8, y + (j / 3 | 0) * 8, 8, 8);
@@ -90,9 +99,14 @@
     L.checks.forEach(function (c, i) {
       ctx.strokeStyle = look.exit; ctx.globalAlpha = i === s.check ? 1 : 0.4; ctx.lineWidth = 2; ctx.strokeRect(c.x - 6, c.y - 6, 12, 12); ctx.globalAlpha = 1;
     });
-    L.pellets.forEach(function (o, i) { if (!(s.got & (1 << i))) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6); });
+    L.pellets.forEach(function (o, i) { 
+      if (s.got & (1 << i)) return;
+      if (!o.k) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6);
+      else sprite(ART["p" + o.k], o.x, o.y, COAT[o.k], o.k === s.color ? (blink ? 2.4 : 2) : 1.8);
+     });
     S.positions(L, t).forEach(function (p, i) {
-      var k = L.foes[i].k;
+      var k = S.kindAt(L.foes[i], t);
+      if (k === "-") { sprite(ART.faint, p[0], p[1], COAT[S.kindAt(L.foes[i], t + S.HOLLOW)], 2); return; }
       // your own colour turns into an empty ring: nothing there to hit
       if (k === s.color) sprite(ART.ring, p[0], p[1], COAT[k]); else sprite(ART[k], p[0], p[1], k === "x" ? look.steel : COAT[k]);
     });

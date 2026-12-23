@@ -11,6 +11,7 @@
   var FLIP_BUFFER = 9;      // an early press is remembered this long
   var NUDGE = 7;            // pixels off-line you can be and still get steered into an opening
   var DEATH_TICKS = 26;
+  var HOLLOW = 24;          // how long beat buttons stay harmless before they swap
   var CYCLE = 480;          // all button patterns repeat within this many ticks
 
   function other(c) { return c === "a" ? "b" : "a"; }
@@ -24,7 +25,7 @@
       for (c = 0; c < COLS; c++) {
         var ch = row[c] || " ";
         if (ch === "S" && !start) start = { x: center(c), y: center(r) };
-        if (ch === "o") pellets.push({ x: center(c), y: center(r) });
+        if (ch === "o" || ch === "y" || ch === "p") pellets.push({ x: center(c), y: center(r), k: { y: "a", p: "b" }[ch] });
         if (ch === "C") checks.push({ c: c, r: r, x: center(c), y: center(r) });
         tiles.push(ch);
       }
@@ -44,7 +45,7 @@
       total += Math.abs(pts[i][0] - pts[i - 1][0]) + Math.abs(pts[i][1] - pts[i - 1][1]);
       cum.push(total);
     }
-    return { k: f.k, pts: pts, cum: cum, total: total, loop: !!f.loop, T: f.T || 1, at: f.at || 0 };
+    return { k: f.k, pts: pts, cum: cum, total: total, loop: !!f.loop, T: f.T || 1, at: f.at || 0, beat: f.beat, off: f.off || 0 };
   }
 
   /* Where a button is at tick t. Depends only on t, so patterns never drift. */
@@ -63,6 +64,14 @@
     return [p[0] + (q[0] - p[0]) * s, p[1] + (q[1] - p[1]) * s];
   }
 
+  /* Beat buttons swap colour every f.beat ticks. Just before each swap they go hollow ("-") and hurt nobody. */
+  function kindAt(f, t) {
+    if (!f.beat) return f.k;
+    var u = (t + f.off) % (2 * f.beat);
+    if (u % f.beat >= f.beat - HOLLOW) return "-";
+    return u < f.beat ? f.k : other(f.k);
+  }
+
   /* Every cycle length divides CYCLE, so each tick's positions are worked out once and kept. */
   function positions(L, t) {
     var k = t % CYCLE;
@@ -73,6 +82,9 @@
     var c = Math.floor(x / TILE), r = Math.floor(y / TILE);
     return c < 0 || r < 0 || c >= COLS || r >= ROWS ? " " : L.tiles[r * COLS + c];
   }
+
+  /* Dye floor sets your colour, and you can't turn while you stand on it. */
+  function dyeAt(L, x, y) { return { A: "a", B: "b" }[tileAt(L, x, y)] || null; }
 
   /* Can the patch stand here while wearing this colour? Buttonholes "a"/"b" only admit their own. */
   function fits(L, x, y, color) {
@@ -94,7 +106,8 @@
   function deadly(L, x, y, color, t) {
     var ps = positions(L, t);
     for (var i = 0; i < L.foes.length; i++) {
-      if (L.foes[i].k === color) continue;
+      var k = kindAt(L.foes[i], t);
+      if (k === color || k === "-") continue;
       var p = ps[i];
       if (touches(x, y, p[0], p[1], HIT, HURT)) return true;
     }
@@ -139,7 +152,7 @@
     }
     if (input.flip) s.want = FLIP_BUFFER;
     if (s.want > 0) {
-      var open = fits(L, s.x, s.y, other(s.color));
+      var open = fits(L, s.x, s.y, other(s.color)) && !dyeAt(L, s.x, s.y);
       if (s.cool === 0 && open) {
         s.color = other(s.color); s.cool = FLIP_COOLDOWN; s.want = 0; ev.push("flip");
       } else {
@@ -151,12 +164,15 @@
     if (dx) slide(s, dx, 0, !dy);
     if (dy) slide(s, 0, dy, !dx);
 
+    var dye = dyeAt(L, s.x, s.y);
+    if (dye && dye !== s.color && fits(L, s.x, s.y, dye)) { s.color = dye; s.want = 0; ev.push("dye"); }
+
     if (deadly(L, s.x, s.y, s.color, s.t)) {
       s.deaths++; s.dead = DEATH_TICKS; ev.push("death");
       return ev;
     }
     for (var i = 0; i < L.pellets.length; i++) {
-      if (!(s.got & (1 << i)) && touches(s.x, s.y, L.pellets[i].x, L.pellets[i].y, 6, HALF)) {
+      if (!(s.got & (1 << i)) && (!L.pellets[i].k || L.pellets[i].k === s.color) && touches(s.x, s.y, L.pellets[i].x, L.pellets[i].y, 6, HALF)) {
         s.got |= 1 << i; ev.push("pellet");
       }
     }
@@ -173,8 +189,8 @@
   }
   function tileAtIndex(x, y) { return Math.floor(y / TILE) * COLS + Math.floor(x / TILE); }
 
-  root.Sim = { TILE: TILE, COLS: COLS, ROWS: ROWS, SPEED: SPEED, HALF: HALF, FLIP_COOLDOWN: FLIP_COOLDOWN,
-    DEATH_TICKS: DEATH_TICKS, compile: compile, positions: positions, CYCLE: CYCLE, fits: fits, deadly: deadly,
+  root.Sim = { kindAt: kindAt, dyeAt: dyeAt, tileAt: tileAt, TILE: TILE, COLS: COLS, ROWS: ROWS, SPEED: SPEED, HALF: HALF, FLIP_COOLDOWN: FLIP_COOLDOWN,
+    DEATH_TICKS: DEATH_TICKS, compile: compile, positions: positions, CYCLE: CYCLE, HOLLOW: HOLLOW, fits: fits, deadly: deadly,
     create: create, step: step, count: count, other: other, center: center };
   if (typeof module !== "undefined") module.exports = root.Sim;
 })(typeof window !== "undefined" ? window : globalThis);

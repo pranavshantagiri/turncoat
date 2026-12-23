@@ -4,7 +4,12 @@ A hard little arcade game that runs in the browser, played on an old-school cons
 
 **Play:** https://pranavshantagiri.github.io/turncoat/
 
-Eat every pellet, then reach the chequered exit.
+Eat every pellet, then reach the chequered exit. Along the way:
+
+- **Gates** open only for their own colour, and you can't turn inside one.
+- **Coloured pellets** can only be eaten while you wear their colour.
+- **Dye floor** changes your colour for you.
+- **Beat buttons** swap colour together, and go hollow and harmless just before they do.
 
 | Action | Console | Keys |
 |---|---|---|
@@ -35,7 +40,7 @@ node tools/check.js
 For every level it checks that:
 
 - there is a route that still works if you are a tenth of a second early or late the whole way
-- the level can't be finished without turning
+- it needs at least as many turns as the level says, however patient you are
 - the target time is slower than that comfortable route
 - random input never puts you inside a wall or a closed gate
 

@@ -2,14 +2,25 @@
 (function () {
   "use strict";
   var $ = function (id) { return document.getElementById(id); };
-  var KEY = "turncoat.v2", STEP = 1000 / 60, LOOKS = ["midnight", "arcade", "pocket"];
+  var KEY = "turncoat.v3", STEP = 1000 / 60, LOOKS = ["midnight", "arcade", "pocket"];
   var OTHER = "https://pranavshantagiri.github.io/worlds-hardest-game-my-edition/";
   var save = load(), run = null, index = 0, playing = false, back = null, last = 0, acc = 0, flip = false, ac = null;
-  var held = {}, stick = { x: 0, y: 0 }, gp = { x: 0, y: 0, was: {} }, menuDir = "", menuWait = 0;
+  var held = {}, taps = {}, stick = { x: 0, y: 0 }, gp = { x: 0, y: 0, was: {}, on: false };
+  var picked = 0, menuDir = "", menuWait = 0, mustRest = false, deafUntil = 0, beatOf = 0;
 
+  /* Keep only what makes sense, so a damaged save can't break the menus. */
   function load() {
-    try { var s = JSON.parse(localStorage.getItem(KEY)); if (s && s.best) return s; } catch (e) {}
-    return { best: {}, open: 1, mute: false, look: "midnight" };
+    var s = null, out = { best: {}, open: 1, mute: false, look: LOOKS[0] };
+    try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
+    if (!s || typeof s !== "object") return out;
+    LEVELS.forEach(function (d, i) {
+      var t = s.best && s.best[d.name];
+      if (typeof t === "number" && t > 0 && isFinite(t)) { out.best[d.name] = t; out.open = Math.max(out.open, Math.min(i + 2, LEVELS.length)); }
+    });
+    if (s.open >= 1) out.open = Math.max(out.open, Math.min(Math.floor(s.open), LEVELS.length));
+    out.mute = s.mute === true;
+    if (LOOKS.indexOf(s.look) >= 0) out.look = s.look;
+    return out;
   }
   function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) {} }
 
@@ -27,6 +38,9 @@
   }
   var SOUND = {
     flip: function () { var up = run.color === "a"; tone(up ? 392 : 523, up ? 523 : 392, 0.07, "square", 0.05); },
+    dye: function () { tone(300, 700, 0.12, "sine", 0.09); },
+    tick: function () { tone(1200, 1200, 0.025, "square", 0.025); },
+    swap: function () { tone(240, 240, 0.05, "square", 0.045); },
     noflip: function () { tone(120, 110, 0.06, "square", 0.05); },
     pellet: function () { tone(523, 523, 0.05, "square", 0.05); tone(784, 784, 0.08, "square", 0.05, 0.05); },
     check: function () { tone(440, 440, 0.07, "square", 0.05); tone(660, 660, 0.12, "square", 0.05, 0.07); },
@@ -38,7 +52,9 @@
   /* ---- menus. Stick or arrows to pick, A or Start to choose, B or C to go back ---- */
   function menu(title, text, items, opt) {
     opt = opt || {}; playing = false; back = opt.back || null;
-    $("menu").hidden = false; $("menu").className = opt.small ? "small" : "";
+    mustRest = true; // a direction held since before the menu opened does nothing until let go
+    deafUntil = opt.pause ? performance.now() + 400 : 0;
+    $("menu").hidden = false; $("console").classList.remove("on"); $("menu").className = opt.small ? "small" : "";
     $("m-title").textContent = title; $("m-text").innerHTML = text; // text is always written in this file
     var box = $("m-items"); box.innerHTML = ""; box.className = opt.two ? "two" : "";
     items.forEach(function (it) {
@@ -47,30 +63,32 @@
       if (!it.go && !it.href) b.setAttribute("aria-disabled", "true");
       b.appendChild(document.createTextNode(it.label));
       if (it.note) { var e = document.createElement("em"); e.textContent = it.note; if (it.fast) e.className = "fast"; b.appendChild(e); }
-      b.onpointerenter = function () { b.focus({ preventScroll: true }); };
+      b.onpointerenter = function () { pick(b); };
+      b.onfocus = function () { picked = Array.prototype.indexOf.call(box.children, b); };
       box.appendChild(b);
     });
-    box.children[opt.at || 0].focus({ preventScroll: true });
+    pick(box.children[opt.at || 0]);
   }
-  function nextLevel() { var n = 0; while (n < LEVELS.length - 1 && save.best[n]) n++; return n; }
+  function pick(el) { el.focus({ preventScroll: true }); }
+  function nextLevel() { var n = 0; while (n < LEVELS.length - 1 && save.best[LEVELS[n].name]) n++; return n; }
   function home(at) {
     menu("Turncoat", "<p>Match a button's colour and it can't touch you.</p>", [
-      { label: save.best[0] ? "Continue" : "Play", go: function () { begin(nextLevel()); } },
+      { label: save.best[LEVELS[0].name] ? "Continue" : "Play", go: function () { begin(nextLevel()); } },
       { label: "Levels", go: levels },
       { label: "How to play", go: help },
       { label: "Look", note: save.look, go: function () { save.look = LOOKS[(LOOKS.indexOf(save.look) + 1) % LOOKS.length]; store(); applyLook(); home(3); } },
       { label: "Sound", note: save.mute ? "off" : "on", go: function () { save.mute = !save.mute; store(); home(4); } },
       { label: "Where it came from", go: about }], { at: typeof at === "number" ? at : 0 });
   }
-  function levels() {
+  function levels(from) {
     menu("Levels", "", LEVELS.map(function (d, i) {
-      var best = save.best[i], open = i < save.open;
+      var best = save.best[LEVELS[i].name], open = i < save.open;
       return { label: (i + 1) + " " + d.name, note: best ? best.toFixed(1) : open ? "" : "locked", fast: best && best <= d.par, go: open ? function () { begin(i); } : null };
-    }), { small: true, two: true, at: nextLevel(), back: home });
+    }), { small: true, two: true, at: nextLevel(), back: typeof from === "function" ? from : home });
   }
   function help() {
-    menu("How to play", "<p>You have two sides, yellow and pink. Buttons that match you turn into empty rings and pass through you. The other colour kills. Steel always kills.</p>" +
-      "<p>Eat every pellet, then get to the chequered exit. Striped gates open only for their own colour.</p>" +
+    menu("How to play", "<p>Buttons that match your colour turn hollow and can't hurt you. The other colour kills. Steel always kills.</p>" +
+      "<p>Eat every pellet, then reach the chequered exit. Gates and coloured pellets need their own colour. Dye floor changes yours.</p>" +
       "<p>Move: stick, arrows or WASD<br>Turn: A or Space<br>Retry: B or R<br>Pause: Start or Esc</p>", [{ label: "Back", go: home }], { small: true, back: home });
   }
   function about() {
@@ -79,49 +97,55 @@
       [{ label: "Play World's Hardest Game", href: OTHER }, { label: "Back", go: home }], { small: true, back: home });
   }
   function pause() {
-    if (!playing) return;
+    if (playing) paused();
+  }
+  function paused() {
     menu("Paused", "<p>" + (index + 1) + ". " + LEVELS[index].name + ", target " + LEVELS[index].par + "s</p>", [
       { label: "Resume", go: resume }, { label: "Restart level", go: function () { begin(index); } },
-      { label: "Levels", go: levels }, { label: "Main menu", go: home }], { small: true, back: resume });
+      { label: "Levels", go: function () { levels(paused); } }, { label: "Main menu", go: home }], { small: true, back: resume });
   }
   function finish() {
-    var sec = run.t / 60, d = LEVELS[index], old = save.best[index], more = index < LEVELS.length - 1;
-    if (!old || sec < old) save.best[index] = sec;
+    var sec = run.t / 60, d = LEVELS[index], old = save.best[LEVELS[index].name], more = index < LEVELS.length - 1;
+    if (!old || sec < old) save.best[LEVELS[index].name] = sec;
     save.open = Math.max(save.open, Math.min(index + 2, LEVELS.length)); store();
     var text = "<p>" + sec.toFixed(1) + "s, " + run.deaths + (run.deaths === 1 ? " death" : " deaths") + "</p><p>" +
       (sec <= d.par ? "Beat the " + d.par + "s target" : "Target " + d.par + "s") + (old && sec < old ? ". New best" : "") + "</p>";
     var again = { label: "Play again", go: function () { begin(index); } }, all = { label: "Levels", go: levels };
-    menu(more ? "Level clear" : "You beat it", text, more ? [{ label: "Next level", go: function () { begin(index + 1); } }, again, all] : [all, again], { small: true, back: levels });
+    menu(more ? "Level clear" : "You beat it", text, more ? [{ label: "Next level", go: function () { begin(index + 1); } }, again, all] : [all, again], { small: true, back: levels, pause: true });
   }
   function applyLook() { document.body.dataset.look = save.look; setLook(save.look); }
 
   /* ---- playing ---- */
-  function begin(i) { index = i; run = Sim.create(Sim.compile(LEVELS[i])); $("hint").textContent = LEVELS[i].hint; resume(); }
+  function begin(i) { index = i; run = Sim.create(Sim.compile(LEVELS[i])); beatOf = LEVELS[i].foes.reduce(function (n, f) { return f.beat || n; }, 0); $("hint").textContent = LEVELS[i].hint; resume(); }
   function resume() {
-    $("menu").hidden = true; if (document.activeElement) document.activeElement.blur();
+    $("menu").hidden = true; $("console").classList.add("on"); if (document.activeElement) document.activeElement.blur();
     flip = false; last = 0; acc = 0; playing = true; hud();
   }
   function hud() {
-    var b = save.best[index];
-    $("hint").className = run.t > 300 ? "gone" : ""; $("h-level").textContent = index + 1; $("h-pellets").textContent = Sim.count(run.got) + "/" + run.L.pellets.length;
+    var b = save.best[LEVELS[index].name];
+     $("h-level").textContent = index + 1; $("h-pellets").textContent = Sim.count(run.got) + "/" + run.L.pellets.length;
     $("h-deaths").textContent = run.deaths; $("h-time").textContent = (run.t / 60).toFixed(1); $("h-best").textContent = b ? b.toFixed(1) : "--";
   }
   function clamp(n) { return Math.max(-1, Math.min(1, n)); }
+  /* Two keys can hold the same way, and a tap shorter than a frame still counts. */
+  function on(d) { for (var c in DIR) if (DIR[c] === d && (held[c] || taps[c])) return 1; return 0; }
   function aim() {
-    return { x: clamp((held.right ? 1 : 0) - (held.left ? 1 : 0) + stick.x + gp.x), y: clamp((held.down ? 1 : 0) - (held.up ? 1 : 0) + stick.y + gp.y) };
+    return { x: clamp(on("right") - on("left") + stick.x + gp.x), y: clamp(on("down") - on("up") + stick.y + gp.y) };
   }
   function frame(now) {
     requestAnimationFrame(frame);
     pollGamepad();
     var a = aim();
     if (!stickHeld) { $("cap").style.setProperty("--x", a.x && a.y ? a.x * 0.72 : a.x); $("cap").style.setProperty("--y", a.x && a.y ? a.y * 0.72 : a.y); }
-    if (!playing) { steerMenu(a, now); return; }
+    if (!playing) { taps = {}; steerMenu(a, now); return; }
     acc += last ? Math.min(now - last, 100) : 0; last = now;
+    if (acc >= STEP) taps = {};
     while (acc >= STEP) {
       acc -= STEP;
       var ev = Sim.step(run, { ax: a.x, ay: a.y, flip: flip }); flip = false;
       ev.forEach(function (e) { if (SOUND[e]) SOUND[e](); });
       if (ev.indexOf("death") >= 0) buzz(60);
+      if (beatOf) { var u = run.t % beatOf; if (u === 0) SOUND.swap(); else if (u === beatOf - Sim.HOLLOW || u === beatOf - Sim.HOLLOW / 2) SOUND.tick(); }
       if (run.done) { draw(run); hud(); finish(); return; }
     }
     draw(run, a.x || a.y ? [Math.sign(a.x), Math.sign(a.y)] : null); hud();
@@ -130,17 +154,19 @@
   /* ---- controls ---- */
   function steerMenu(a, now) {
     var d = Math.abs(a.y) > 0.5 ? (a.y < 0 ? "up" : "down") : Math.abs(a.x) > 0.5 ? (a.x < 0 ? "left" : "right") : "";
-    if (!d) { menuDir = ""; return; }
+    if (!d) { menuDir = ""; mustRest = false; return; }
+    if (mustRest) return;
     if (d === menuDir && now < menuWait) return;
     menuWait = now + (d === menuDir ? 140 : 380); menuDir = d;
-    var box = $("m-items"), all = Array.prototype.slice.call(box.children), at = Math.max(0, all.indexOf(document.activeElement));
+    var box = $("m-items"), all = Array.prototype.slice.call(box.children), at = picked;
     var wide = getComputedStyle(box).gridTemplateColumns.split(" ").length, to = at + { up: -wide, down: wide, left: wide > 1 ? -1 : 0, right: wide > 1 ? 1 : 0 }[d];
     if (wide === 1) to = (to + all.length) % all.length;
-    if (all[to] && to !== at) { all[to].focus({ preventScroll: true }); SOUND.move(); }
+    if (all[to] && to !== at) { pick(all[to]); SOUND.move(); }
   }
-  function choose() { var el = document.activeElement; if (!el || el.parentNode !== $("m-items")) el = $("m-items").firstChild; el.click(); }
+  function choose() { ($("m-items").children[picked] || $("m-items").firstChild).click(); }
   function buzz(ms) { if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
   function press(k) {
+    if (!playing && performance.now() < deafUntil) return; // so a last-moment turn doesn't skip the results
     if (k === "a") { if (playing) flip = true; else choose(); }
     else if (k === "b") { if (playing) begin(index); else if (back) back(); }
     else if (k === "c") { if (playing) pause(); else if (back) back(); }
@@ -161,16 +187,17 @@
   var KEYS = { Space: "a", KeyJ: "a", KeyR: "b", KeyK: "b", KeyL: "c", Escape: "c", KeyP: "start", Enter: "start" };
   addEventListener("keydown", function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (DIR[e.code]) { held[DIR[e.code]] = true; e.preventDefault(); }
+    if (DIR[e.code]) { if (!e.repeat) held[e.code] = taps[e.code] = true; e.preventDefault(); }
     else if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) down(KEYS[e.code]); }
   });
   addEventListener("keyup", function (e) {
-    if (DIR[e.code]) held[DIR[e.code]] = false;
+    if (DIR[e.code]) held[e.code] = false;
     else if (KEYS[e.code]) { e.preventDefault(); up(KEYS[e.code]); }
   });
-  function rest() { held = {}; pause(); Object.keys(BUTTON).forEach(up); }
+  function rest() { held = {}; taps = {}; pause(); Object.keys(BUTTON).forEach(up); }
   addEventListener("blur", rest);
   document.addEventListener("visibilitychange", function () { if (document.hidden) rest(); });
+  addEventListener("mousedown", function (e) { if (!e.target.closest("button,a")) e.preventDefault(); }); // keep the menu highlight
   addEventListener("contextmenu", function (e) { if (e.target.closest("#stick,.key,.pill")) e.preventDefault(); });
 
   /* A round stick made square, so a full diagonal is as fast as two keys. Near-straight pushes snap straight. */
@@ -180,29 +207,34 @@
     if (Math.abs(x) < 0.38 * Math.abs(y)) x = 0; else if (Math.abs(y) < 0.38 * Math.abs(x)) y = 0;
     return { x: x, y: y };
   }
-  var base = $("stick"), stickHeld = false;
+  var base = $("stick"), stickHeld = false, finger = null;
   function drag(e) {
     var r = base.getBoundingClientRect(), x = (e.clientX - r.left - r.width / 2) / (r.width * 0.3), y = (e.clientY - r.top - r.height / 2) / (r.height * 0.3);
     var d = Math.max(1, Math.hypot(x, y)); x /= d; y /= d; stick = shape(x, y);
     $("cap").style.setProperty("--x", x); $("cap").style.setProperty("--y", y);
   }
-  base.addEventListener("pointerdown", function (e) { e.preventDefault(); stickHeld = true; base.classList.add("held"); try { base.setPointerCapture(e.pointerId); } catch (x) {} drag(e); });
-  base.addEventListener("pointermove", function (e) { if (stickHeld) drag(e); });
+  base.addEventListener("pointerdown", function (e) { e.preventDefault(); if (stickHeld) return; stickHeld = true; finger = e.pointerId; base.classList.add("held"); try { base.setPointerCapture(e.pointerId); } catch (x) {} drag(e); });
+  base.addEventListener("pointermove", function (e) { if (stickHeld && e.pointerId === finger) drag(e); });
   ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) {
-    base.addEventListener(n, function () { stickHeld = false; base.classList.remove("held"); stick = { x: 0, y: 0 }; });
+    base.addEventListener(n, function (e) { if (e.pointerId !== finger) return; finger = null; stickHeld = false; base.classList.remove("held"); stick = { x: 0, y: 0 }; });
   });
 
   /* A real controller works too. */
   function pollGamepad() {
-    var p = navigator.getGamepads && Array.prototype.find.call(navigator.getGamepads(), Boolean);
-    if (!p) { gp.x = gp.y = 0; return; }
-    var on = function (i) { return p.buttons[i] && p.buttons[i].pressed; }, s = shape(p.axes[0] || 0, p.axes[1] || 0);
-    gp.x = clamp(s.x + (on(15) ? 1 : 0) - (on(14) ? 1 : 0)); gp.y = clamp(s.y + (on(13) ? 1 : 0) - (on(12) ? 1 : 0));
-    var now = { a: on(0), b: on(1), c: on(2) || on(3), start: on(9) };
-    Object.keys(now).forEach(function (k) { if (now[k] && !gp.was[k]) down(k); else if (!now[k] && gp.was[k]) up(k); });
+    var pads = navigator.getGamepads ? Array.prototype.filter.call(navigator.getGamepads(), function (p) { return p && p.connected !== false; }) : [];
+    if (!pads.length && !gp.on) return;
+    var x = 0, y = 0, now = {};
+    pads.forEach(function (p) {
+      var hit = function (i) { return p.buttons[i] && p.buttons[i].pressed; }, s = shape(p.axes[0] || 0, p.axes[1] || 0);
+      x += s.x + (hit(15) ? 1 : 0) - (hit(14) ? 1 : 0); y += s.y + (hit(13) ? 1 : 0) - (hit(12) ? 1 : 0);
+      if (hit(0)) now.a = true; if (hit(1)) now.b = true; if (hit(2) || hit(3)) now.c = true; if (hit(9)) now.start = true;
+    });
+    gp.x = clamp(x); gp.y = clamp(y);
+    Object.keys(BUTTON).forEach(function (k) { if (now[k] && !gp.was[k]) down(k); else if (!now[k] && gp.was[k]) up(k); });
     gp.was = now;
+    if (gp.on && !pads.length) pause(); // unplugged mid-run
+    gp.on = pads.length > 0;
   }
 
-  if (LOOKS.indexOf(save.look) < 0) save.look = LOOKS[0];
   applyLook(); home(); requestAnimationFrame(frame);
 })();
