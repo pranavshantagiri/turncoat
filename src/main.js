@@ -187,7 +187,7 @@
   var KEYS = { Space: "a", KeyJ: "a", KeyR: "b", KeyK: "b", KeyL: "c", Escape: "c", KeyP: "start", Enter: "start" };
   addEventListener("keydown", function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (DIR[e.code]) { if (!e.repeat) held[e.code] = taps[e.code] = true; e.preventDefault(); }
+    if (DIR[e.code]) { if (!e.repeat) { held[e.code] = taps[e.code] = true; mustRest = false; menuDir = ""; } e.preventDefault(); }
     else if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) down(KEYS[e.code]); }
   });
   addEventListener("keyup", function (e) {
