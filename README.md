@@ -4,7 +4,7 @@ A hard little arcade game that runs in the browser, played on an old-school cons
 
 **Play:** https://pranavshantagiri.github.io/turncoat/
 
-**Story** has ten chapters. Nani's coat is in two halves and has to be whole by sunrise. The yellow and pink buttons blame each other, and Patch, a scrap with a side of each colour, is spying for both. Every chapter sews one more seam and hides one gold button. The ending, the outfits and an extra look depend on what you finish and find.
+**Story** has ten chapters. Nani's coat is in two halves and has to be whole by sunrise. The yellow and pink buttons blame each other, and Patch, a scrap with a side of each colour, is spying for both. Every chapter sews one more seam and hides one gold button with a photograph inside. People live in the coat: talk to them, because guards ask questions and a wrong answer walks you back a checkpoint. They also remember what you tell them, and some of them turn up to help later. The ending, the outfits and an extra look depend on what you finish and find.
 
 **Arcade** is eleven short, hard rooms against the clock.
 
@@ -38,7 +38,7 @@ Open `index.html`. There is nothing to install or build.
 
 ## Make levels
 
-Arcade levels are ASCII maps in `src/levels.js`. Story levels are bigger, so they are built from blocks in `src/story.js`, along with their dialogue. Each file explains its format at the top. After changing one, run:
+Arcade levels are ASCII maps in `src/levels.js`. Story levels are bigger, so they are built from blocks in `src/story.js`, with their dialogue in `src/tale.js`. Each file explains its format at the top. After changing one, run:
 
 ```
 node tools/check.js
@@ -52,13 +52,20 @@ For every level it checks that:
 - every gold button can be reached
 - random input never puts you inside a wall or a closed gate
 
+Two more scripts look for levels that are too kind:
+
+- `node tools/lazy.js` finds anything that can be strolled past by standing where it never reaches
+- `node tools/blind.js` measures how often walking straight through works if you never look
+
 To check one level, name its mode and number: `node tools/check.js story 4`. The biggest chapters take a minute or two.
 
 | File | What it does |
 |---|---|
 | `src/sim.js` | Game rules |
 | `src/levels.js` | Arcade levels |
-| `src/story.js` | Story levels and dialogue |
+| `src/story.js` | Story levels |
+| `src/tale.js` | Story dialogue, questions and choices |
+| `src/art.js` | Portraits, scenes, photographs and chapter colours |
 | `src/draw.js` | Canvas drawing |
 | `src/main.js` | Input, sound, menus, saving |
 

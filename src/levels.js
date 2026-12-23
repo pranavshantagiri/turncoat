@@ -10,17 +10,21 @@
 (function (root) {
   "use strict";
 
+  /* Foes made together carry the same g, so tools/lazy.js can judge a set piece as a whole. */
+  var made = 0;
+  function piece(name, foes) { made++; foes.forEach(function (f) { f.g = name + " " + made; }); return foes; }
+
   /* A still or drifting column of buttons, one per tile. */
   function curtain(k, c, r0, r1) {
     var out = [];
     for (var r = r0; r <= r1; r++) out.push({ k: k, path: [[c, r]] });
-    return out;
+    return piece("curtain", out);
   }
   /* A column that slides along the row and back. */
   function slide(k, c0, c1, r0, r1, T, at) {
     var out = [];
     for (var r = r0; r <= r1; r++) out.push({ k: k, path: [[c0, r], [c1, r]], T: T, at: at || 0 });
-    return out;
+    return piece("slide", out);
   }
   /* One button going back and forth. */
   function go(k, a, b, T, at) { return { k: k, path: [a, b], T: T, at: at || 0 }; }
@@ -28,20 +32,20 @@
   function circuit(ks, pts, n, T) {
     var out = [];
     for (var i = 0; i < n; i++) out.push({ k: ks[i % ks.length], path: pts, loop: true, T: T, at: i / n });
-    return out;
+    return piece("circuit", out);
   }
   /* A spoke of buttons turning about a point. */
   function spoke(k, c, r, r0, r1, T, at, dir) {
     var out = [];
     for (var d = r0; d <= r1; d++) out.push({ k: k, orbit: [c, r, d], T: T, at: at, dir: dir || 1 });
-    return out;
+    return piece("spoke", out);
   }
 
   /* A block of still buttons, one per tile, that swap colour together. */
   function beat(k, c0, c1, r0, r1, n) {
     var out = [];
     for (var c = c0; c <= c1; c++) for (var r = r0; r <= r1; r++) out.push({ k: k, path: [[c, r]], beat: n });
-    return out;
+    return piece("beat", out);
   }
 
   /* Steel teeth above and below rows r0 to r1 that open and close in a wave. It travels right a little
@@ -53,13 +57,13 @@
       out.push(go("x", [c, r0], [c, r0 + reach], 240, u), go("x", [c, r1], [c, r1 - reach], 240, u),
         go("x", [c, r0 - 1], [c, r0 + reach - 1], 240, u), go("x", [c, r1 + 1], [c, r1 - reach + 1], 240, u));
     }
-    return out;
+    return piece("teeth", out);
   }
   /* n arms around a hub, colours repeating through ks. */
   function wheel(ks, c, r, r0, r1, n, T, dir) {
     var out = [];
     for (var i = 0; i < n; i++) out = out.concat(spoke(ks[i % ks.length], c, r, r0, r1, T, i / n, dir));
-    return out;
+    return piece("wheel", out);
   }
 
   var LEVELS = [
@@ -150,7 +154,7 @@
         " #SS................EE# ",
         " ###################### "],
       foes: [].concat(circuit(["b"], [[7, 4], [10, 4], [10, 8], [7, 8]], 7, 240),
-        circuit(["a"], [[13, 8], [17, 8], [17, 4], [13, 4]], 8, 240), [go("x", [15, 5], [15, 7], 120)]) },
+        circuit(["a"], [[13, 8], [17, 8], [17, 4], [13, 4]], 8, 240), [go("x", [9, 4], [9, 8], 80), go("x", [15, 4], [15, 8], 80)]) },
 
     { name: "Clockwork", par: 16, turns: 1, hint: "",
       map: [
@@ -160,7 +164,7 @@
         "    #..............#    ",
         "    #..............#    ",
         " ####..............#### ",
-        " #SS................EE# ",
+        " #SS.......o........EE# ",
         " #SS................EE# ",
         " ####..............#### ",
         "    #..............#    ",
@@ -225,7 +229,7 @@
         " #.p......tt..........# ",
         " ###################### "],
       foes: slide("b", 5, 9, 2, 5, 160, 0).concat(slide("a", 13, 20, 2, 5, 240, 0), slide("a", 3, 8, 8, 11, 160, 0), slide("b", 12, 20, 8, 11, 240, 0.5),
-        [go("x", [12, 3], [20, 3], 240), go("x", [20, 10], [12, 10], 240)]) },
+        [go("x", [7, 2], [7, 7], 160), go("x", [16, 7], [16, 2], 160), go("x", [6, 11], [6, 6], 160), go("x", [16, 6], [16, 11], 160)]) },
 
     { name: "Made to Measure", par: 22, turns: 4, hint: "",
       map: [

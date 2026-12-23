@@ -26,9 +26,12 @@
       </header>
       <canvas id="cvs" aria-label="Game board"></canvas>
       <div id="talk" hidden>
-        <canvas id="t-face" aria-hidden="true"></canvas>
-        <div><b id="t-who"></b><p id="t-line" aria-live="polite"></p></div>
-        <i id="t-more">A</i>
+        <canvas id="t-scene" aria-hidden="true" hidden></canvas>
+        <div id="t-box">
+          <canvas id="t-face" aria-hidden="true"></canvas>
+          <div id="t-say"><b id="t-who"></b><p id="t-line" aria-live="polite"></p><div id="t-pick" hidden></div></div>
+          <i id="t-more">A</i>
+        </div>
       </div>
       <section id="menu" role="dialog" aria-labelledby="m-title">
         <h1 id="m-title"></h1>
@@ -51,6 +54,8 @@
 <script src="src/sim.js"></script>
 <script src="src/levels.js"></script>
 <script src="src/story.js"></script>
+<script src="src/tale.js"></script>
+<script src="src/art.js"></script>
 <script src="src/draw.js"></script>
 <script src="src/main.js"></script>
 </body>

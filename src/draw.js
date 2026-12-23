@@ -27,6 +27,7 @@
   var BIG = ["..######..", ".########.", "##########", "#..####..#", "#..####..#", "##########", "#.#.##.#.#", "##.#..#.##", ".########.", "...####..."];
   var BIGEYES = ["", "", "", ".#......#.", "", "", "", "", "", ""].map(function (l) { return l || ".........."; });
   var cvs = document.getElementById("cvs"), ctx = cvs.getContext("2d"), look = LOOKS.midnight, floor = null, floorOf = null, face = [0, 0];
+  var theme = null, lookName = "midnight";
   var cam = null, floorK = 1, camOf = null;
 
   function solid(ch) { return ch === " " || ch === "#"; }
@@ -42,8 +43,9 @@
     var k = floorK = cvs.width / W; floorOf = L;
     floor = document.createElement("canvas"); floor.width = Math.ceil(L.cols * T * k); floor.height = Math.ceil(L.rows * T * k);
     var g = floor.getContext("2d");
-    g.scale(k, k); g.fillStyle = look.bg; g.fillRect(0, 0, L.cols * T, L.rows * T);
-    [[7, look.wall], [5.4, look.bg], [3, look.wall], [1.4, look.bg]].forEach(function (p) {
+    var wall = theme ? theme.wall : look.wall, bg = theme ? theme.floor : look.bg;
+    g.scale(k, k); // the walls stay clear, so the backdrop shows through
+    [[7, wall], [5.4, bg], [3, wall], [1.4, bg]].forEach(function (p) {
       g.fillStyle = p[1]; g.beginPath();
       L.tiles.forEach(function (ch, i) {
         if (!solid(ch)) g.roundRect((i % L.cols) * T - p[0], (i / L.cols | 0) * T - p[0], T + p[0] * 2, T + p[0] * 2, p[0]);
@@ -51,9 +53,48 @@
       g.fill();
     });
     L.tiles.forEach(function (ch, i) {
+      if (theme && !solid(ch)) weave(g, i % L.cols, i / L.cols | 0);
       if (ch !== "S" && ch !== "C" && ch !== "E") return;
       g.fillStyle = look.safe; g.fillRect((i % L.cols) * T, (i / L.cols | 0) * T, T + 0.3, T + 0.3);
     });
+  }
+
+  /* Each chapter's floor is a different cloth, just strong enough to notice. */
+  function weave(g, c, r) {
+    var x = c * T, y = r * T, i, w = theme.weave; g.fillStyle = theme.wall; g.globalAlpha = 0.1;
+    if (w === "check") { if ((c + r) % 2) g.fillRect(x, y, T, T); }
+    else if (w === "plank") { g.fillRect(x, y, T, 1); g.fillRect(x + (r % 2 ? 0 : 12), y, 1, T); }
+    else if (w === "twill") for (i = 0; i < 4; i++) g.fillRect(x + i * 6, y + 18 - i * 6, 4, 2);
+    else if (w === "tile") { g.fillRect(x, y, T, 1); g.fillRect(x, y, 1, T); g.fillRect(x + 11, y + 11, 2, 2); }
+    else if (w === "quilt") for (i = 0; i < 4; i++) { g.fillRect(x + i * 6, y + i * 6, 2, 2); g.fillRect(x + 18 - i * 6, y + i * 6, 2, 2); }
+    else if ((c * 7 + r * 5) % 3 === 0) { g.fillRect(x + 4, y + 9, 9, 1); g.fillRect(x + 12, y + 10, 5, 1); }
+    g.globalAlpha = 1;
+  }
+  /* Behind the walls: the chapter's shapes, sliding slower than the level. */
+  function backdrop(cx, cy, t) {
+    var art = root.MOTIF[theme.motif], ox = cx * 0.45 + t * 0.12, oy = cy * 0.45 + t * 0.06, gap = 58, c, r;
+    ctx.fillStyle = theme.back; ctx.globalAlpha = 0.35; ctx.fillRect(cx, cy, W, H); ctx.globalAlpha = 0.95;
+    for (r = Math.floor(oy / gap); r * gap - oy < H + gap; r++) for (c = Math.floor(ox / gap); c * gap - ox < W + gap; c++)
+      sprite(art, cx + c * gap - ox + (r & 1 ? gap / 2 : 0), cy + r * gap - oy + Math.sin(t / 40 + c + r) * 3, theme.back, 3);
+    ctx.globalAlpha = 1;
+  }
+  /* Things in the air, drawn faint and small so they are never mistaken for something that can hurt you. */
+  function air(cx, cy, t) {
+    var kind = theme.air, up = kind === "steam" || kind === "spark", fall = kind === "snow" || kind === "drip" || kind === "petal";
+    ctx.fillStyle = theme.wall; ctx.globalAlpha = 0.45;
+    for (var i = 0; i < 22; i++) {
+      var a = Math.abs(Math.sin(i * 91.7) * 1000) % 1, b = Math.abs(Math.sin(i * 47.3) * 1000) % 1, v = (0.2 + a * 0.5) * (kind === "drip" ? 3 : 1);
+      var x = (a * W + Math.sin(t / 50 + i) * 14 - cx * 0.7) % W, y = (b * H + (up ? -t * v : fall ? t * v : Math.sin(t / 70 + i * 2) * 12) - cy * 0.7) % H;
+      ctx.fillRect(cx + (x + W) % W, cy + (y + H) % H, kind === "petal" ? 3 : 2, kind === "drip" ? 5 : 2);
+    }
+    ctx.globalAlpha = 1;
+  }
+  /* People who live in the coat. Anyone with something new to say has a mark over their head. */
+  function person(f, t) {
+    var art = root.folkArt[f.who], bob = Math.sin(t / 16 + f.at[0]) > 0 ? 1 : 0, x = f.at[0] * T + 1, y = f.at[1] * T + 1 - bob; if (!art) return;
+    ctx.fillStyle = "rgba(0,0,0,.45)"; ctx.fillRect(x + 3, f.at[1] * T + 21, 16, 2);
+    art.forEach(function (row, r) { for (var c = 0; c < row.length; c++) if (root.folkInk[row[c]]) { ctx.fillStyle = root.folkInk[row[c]]; ctx.fillRect(x + c * 2, y + r * 2, 2.1, 2.1); } });
+    if (!f.met) { ctx.fillStyle = "#fff"; ctx.fillRect(x + 9, y - 13 - bob, 4, 7); ctx.fillRect(x + 9, y - 4 - bob, 4, 3); }
   }
 
   function sprite(art, x, y, color, dot) {
@@ -85,7 +126,7 @@
       }
       ctx.stroke(); return;
     }
-    ctx.fillStyle = look.wall; ctx.globalAlpha = 0.22; ctx.fillRect(x, y, T + 0.3, T + 0.3); ctx.globalAlpha = 0.5;
+    ctx.fillStyle = theme ? theme.wall : look.wall; ctx.globalAlpha = 0.22; ctx.fillRect(x, y, T + 0.3, T + 0.3); ctx.globalAlpha = 0.5;
     for (j = 0; j < 9; j += 2) ctx.fillRect(x + (j % 3) * 8, y + (j / 3 | 0) * 8, 8, 8); // the lining shows through
     ctx.globalAlpha = 1; ctx.fillStyle = look.pellet;
     for (j = 0; j < T; j += 6) { // frayed edges
@@ -120,8 +161,12 @@
     ctx.save(); ctx.translate(s.x, s.y); ctx.scale(both ? 1 : squash, 1);
     ctx.fillStyle = COAT[both ? "a" : s.color]; ctx.fillRect(-h, -h, h * 2, h * 2);
     if (both) { ctx.fillStyle = COAT.b; ctx.fillRect(0, -h, h, h * 2); }
-    ctx.fillStyle = "#fff"; ctx.fillRect(-6, -5, 5, 7); ctx.fillRect(1, -5, 5, 7);
-    ctx.fillStyle = "#07060f"; ctx.fillRect(-4.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3); ctx.fillRect(2.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3);
+    ctx.fillStyle = "rgba(0,0,0,.28)"; for (var q = 0; q < 4; q++) { ctx.fillRect(-h + 2 + q * 5, -h + 1, 3, 1); ctx.fillRect(-h + 2 + q * 5, h - 2, 3, 1); ctx.fillRect(-h + 1, -h + 2 + q * 5, 1, 3); ctx.fillRect(h - 2, -h + 2 + q * 5, 1, 3); }
+    if (s.t % 190 < 7) { ctx.fillStyle = "#07060f"; ctx.fillRect(-6, -2, 5, 2); ctx.fillRect(1, -2, 5, 2); }
+    else {
+      ctx.fillStyle = "#fff"; ctx.fillRect(-6, -5, 5, 7); ctx.fillRect(1, -5, 5, 7);
+      ctx.fillStyle = "#07060f"; ctx.fillRect(-4.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3); ctx.fillRect(2.5 + face[0] * 1.5, -3 + face[1] * 2, 2, 3);
+    }
     dress(h); ctx.restore();
     if (s.dart) { ctx.fillStyle = look.steel; ctx.fillRect(s.x + s.dart.x * 14 - (s.dart.x ? 8 : 1.5), s.y + s.dart.y * 14 - (s.dart.y ? 8 : 1.5), s.dart.x ? 16 : 3, s.dart.y ? 16 : 3); }
     else if (s.needle) sprite(ART.needle, s.x + 13, s.y - 13, look.steel, 1.5);
@@ -130,6 +175,7 @@
   function draw(s, dir) {
     var L = s.L, t = s.t; resize();
     if (dir) face = dir;
+    if (floorOf !== L) theme = lookName === "midnight" && L.def.theme >= 0 ? root.THEMES[L.def.theme] : null;
     if (!floor || floorOf !== L) paintFloor(L);
     // the camera trails the player and stops at the edges; one-screen levels never move
     var k = cvs.width / W, tx = Math.max(0, Math.min(L.cols * T - W, s.x - W / 2)), ty = Math.max(0, Math.min(L.rows * T - H, s.y - H / 2));
@@ -137,8 +183,10 @@
     cam.x += (tx - cam.x) * 0.12; cam.y += (ty - cam.y) * 0.12;
     var cx = Math.round(cam.x * k) / k, cy = Math.round(cam.y * k) / k;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = look.bg; ctx.fillRect(0, 0, cvs.width, cvs.height);
-    ctx.drawImage(floor, -Math.round(cx * k), -Math.round(cy * k));
     ctx.scale(k, k); ctx.translate(-cx, -cy);
+    if (theme) backdrop(cx, cy, t);
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(floor, -Math.round(cx * k), -Math.round(cy * k));
+    ctx.scale(k, k); ctx.translate(-cx, -cy); if (theme) air(cx, cy, t);
     function seen(x, y) { return x > cx - 30 && y > cy - 30 && x < cx + W + 30 && y < cy + H + 30; }
     var both = S.whole(L, s.got), ready = (s.got & L.need) === L.need, blink = t % 40 < 26;
     L.tiles.forEach(function (ch, i) {
@@ -178,6 +226,7 @@
       else if (!o.k) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6);
       else sprite(ART["p" + o.k], o.x, o.y, COAT[o.k], o.k === s.color || both ? (blink ? 2.4 : 2) : 1.8);
      });
+    (L.def.folk || []).forEach(function (f) { person(f, t); });
     if (L.def.dark) darken(s, cx, cy, L.def.dark);
     S.positions(L, t).forEach(function (p, i) {
       if (L.def.dark) ctx.globalAlpha = Math.max(0.28, Math.min(1, 1.7 - Math.hypot(p[0] - s.x, p[1] - s.y) / (L.def.dark * T)));
@@ -210,21 +259,6 @@
     ctx.restore();
   }
 
-  /* The cast, drawn big for conversations. Letters pick a colour. */
-  var FACES = {
-    patch: ["yyyyypppppp", "yyyyypppppp", "ywwyyppwwpp", "ywwyyppwwpp", "ywkyyppwkpp", "ywkyyppwkpp", "yyyyypppppp", "yyyyypppppp", "yykkkkkkkpp", "yyyyypppppp", "yyyyypppppp"],
-    brass: ["..ggggggg..", ".gggggsgggg", "kkkkkkkkkkk", "..yyyyyyy..", ".yykkykkyy.", ".yywkywkyy.", ".yyyyyyyyy.", ".ykkkkkkky.", ".yyyyyyyyy.", "..ykkkkky..", "...yyyyy..."],
-    rose: ["...rr......", "..rrrr.....", "..prrppp...", ".ppppppppp.", ".pkkppkkpp.", ".pwkppwkpp.", ".ppppppppp.", ".pppprrppp.", ".ppprrrrpp.", "..ppprrpp..", "...ppppp..."],
-    needle: [".......sss.", "......sskss", "......sksss", "......ssss.", ".....sssk..", "....sswss..", "...ssss....", "..ssss.....", ".sss.......", "ss.........", "s.........."],
-    nani: ["...wwwww...", "..wwwwwww..", ".wwwwwwwww.", ".wwbbbbbww.", ".wkkbkkbkw.", ".wkwkkwkkw.", ".bkkbkkbkb.", ".bbbbbbbbb.", "..bbkkkbb..", "...bbbbb...", ".rrrrrrrrr."],
-    tara: ["...kkkkk...", "..kkkkkkk..", ".kkkkkkkkk.", ".kkbbbbbkk.", ".kbwbbbwbk.", ".kbkbbbkbk.", ".kbbbbbbbk.", ".kbkbbbkbk.", "rkbbkkkbbkr", "r..bbbbb..r", ".yyyyppppp."],
-    zip: ["...sssss...", "..sssssss..", ".skkssskks.", ".srkssskrs.", ".sssssssss.", ".skskskskss", ".kskskskskk", ".skskskskss", "..sssssss..", "....sss....", "....s.s...."]
-  };
-  var INK = { y: "#ffd21f", p: "#ff4b9b", w: "#fff", k: "#07060f", g: "#8a6a10", s: "#cfd4e6", r: "#e0262d", b: "#b0744a" };
-  root.drawFace = function (canvas, who) {
-    var g = canvas.getContext("2d"), art = FACES[who], d = 8; canvas.width = canvas.height = 11 * d;
-    art.forEach(function (row, y) { row.split("").forEach(function (ch, x) { if (INK[ch]) { g.fillStyle = INK[ch]; g.fillRect(x * d, y * d, d, d); } }); });
-  };
   /* The coat, 50 x 40 dots. sewn: how much of the front is closed, 0 to 1. gold: which of the ten buttons are found. */
   root.drawCoat = function (canvas, sewn, gold, worn) {
     var g = canvas.getContext("2d"), d = 6, gap = Math.round((1 - sewn) * 7), i; canvas.width = 50 * d; canvas.height = 40 * d; g.translate(5 * d, -3 * d);
@@ -251,5 +285,5 @@
   };
   root.setOutfit = function (name) { outfit = name; };
   root.draw = draw;
-  root.setLook = function (name) { look = LOOKS[name] || LOOKS.midnight; floor = null; };
+  root.setLook = function (name) { look = LOOKS[name] || LOOKS.midnight; lookName = name; floor = floorOf = null; };
 })(window);

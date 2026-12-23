@@ -7,11 +7,11 @@
   var save = load(), run = null, index = 0, playing = false, back = null, last = 0, acc = 0, flip = false, pin = false, ac = null;
   var held = {}, taps = {}, stick = { x: 0, y: 0 }, gp = { x: 0, y: 0, was: {}, on: false };
   var picked = 0, menuDir = "", menuWait = 0, mustRest = false, deafUntil = 0, beatOf = 0;
-  var set = LEVELS, scene = null, said = {}, sayFor = 0, sceneLast = 0;
+  var set = LEVELS, scene = null, said = {}, sayFor = 0;
 
   /* Keep only what makes sense, so a damaged save can't break the menus. */
   function load() {
-    var s = null, out = { v: 4, best: {}, open: 1, story: 0, gold: {}, outfit: "", mute: false, look: LOOKS[0] };
+    var s = null, out = { v: 4, best: {}, open: 1, story: 0, gold: {}, choice: {}, outfit: "", mute: false, look: LOOKS[0] };
     try { s = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
     if (!s || typeof s !== "object") return out;
     LEVELS.forEach(function (d, i) {
@@ -23,6 +23,7 @@
     if (s.v !== 4) while (out.story < STORY.length && out.best[STORY[out.story].name]) out.story++;
     else if (s.story >= 0) out.story = Math.min(Math.floor(s.story), STORY.length);
     STORY.forEach(function (d) { if (s.gold && s.gold[d.name] === true) out.gold[d.name] = true; });
+    if (s.choice && typeof s.choice === "object") Object.keys(s.choice).forEach(function (k) { if (s.choice[k] >= 0 && s.choice[k] < 9) out.choice[k] = s.choice[k]; });
     if (typeof s.outfit === "string") out.outfit = s.outfit;
     if (s.open >= 1) out.open = Math.max(out.open, Math.min(Math.floor(s.open), LEVELS.length));
     out.mute = s.mute === true;
@@ -91,7 +92,7 @@
     });
     pick(box.children[opt.at || 0]);
   }
-  function pick(el) { el.focus({ preventScroll: true }); }
+  function pick(el) { picked = Array.prototype.indexOf.call($("m-items").children, el); el.focus({ preventScroll: true }); }
   function nextLevel() { var n = 0; while (n < LEVELS.length - 1 && save.best[LEVELS[n].name]) n++; return n; }
   function home(at) {
     var next = Math.min(save.story, STORY.length - 1);
@@ -110,8 +111,14 @@
     menu("The coat", '<canvas id="m-coat" role="img" aria-label="The coat so far"></canvas><p>' + save.story + " of " + STORY.length + " seams sewn, " + goldCount() + " of " + STORY.length + " gold buttons</p>" +
       (next ? "<p>Next outfit: " + next.name + ", " + next.how + "</p>" : ""), [
       { label: "Wear", note: now.name, go: function () { var all = OUTFITS.filter(function (o) { return o.has(); }); save.outfit = all[(all.indexOf(now) + 1) % all.length].id; store(); applyLook(); coat(); } },
+      { label: "Photographs", note: goldCount() + "/" + STORY.length, gold: true, go: goldCount() ? album : null },
       { label: "Back", go: function () { home(2); } }], { small: true, back: function () { home(2); } });
     paintCoat($("m-coat"));
+  }
+  /* Look through the photographs again, in order. */
+  function album() {
+    var all = []; STORY.forEach(function (d, i) { if (save.gold[d.name]) all = all.concat(["@photo" + i], TALE[i].photo); });
+    play(all, function () { $("console").classList.remove("on"); coat(); });
   }
   function levels(from) { list("Arcade", LEVELS, save.open, nextLevel(), function (i) { begin(LEVELS, i); }, from); }
   function chapters(from) { list("Story", STORY, save.story + 1, Math.min(save.story, STORY.length - 1), tell, from); }
@@ -123,47 +130,135 @@
   }
 
   /* ---- talking ---- */
-  var NAMES = { patch: "Patch", brass: "Sgt. Brass", rose: "Mme. Rose", zip: "The Zip", needle: "The Needle", nani: "Nani", tara: "Tara", coat: "" }, PITCH = { needle: 880, nani: 330, tara: 700, coat: 260, patch: 520, brass: 180, rose: 640, zip: 95 };
-  var line = "", typed = 0, speaker = "", typeWait = 0;
-  function say(who, text) {
-    speaker = who; line = text; typed = 0; typeWait = 0;
-    $("talk").hidden = false; $("t-who").textContent = NAMES[who]; $("t-line").textContent = ""; $("t-face").className = who === "coat" ? "coat" : "";
-    if (who === "coat") paintCoat($("t-face")); else drawFace($("t-face"), who);
-  }
-  function hush() { $("talk").hidden = true; line = ""; sayFor = 0; }
-  function typeOn(ticks) {
-    if (typed >= line.length || (typeWait += ticks) < 2) return;
-    typed = Math.min(line.length, typed + Math.floor(typeWait / 2)); typeWait %= 2; $("t-line").textContent = line.slice(0, typed);
-    if (typed % 3 === 0 && line[typed - 1] !== " ") tone(PITCH[speaker], PITCH[speaker] * 0.9, 0.03, speaker === "zip" ? "sawtooth" : "square", 0.02);
-  }
-  /* A scene is a list of [who, text]. A finishes the line, then moves on. B, C or Start skips. */
-  function play(lines, then) {
-    playing = false; $("menu").hidden = true; $("console").classList.remove("on"); $("talk").className = "scene";
-    scene = { lines: lines, at: 0, then: then }; if (document.activeElement) document.activeElement.blur(); say(lines[0][0], lines[0][1]);
-  }
-  function nextLine() {
-    if (typed < line.length) { typed = line.length; $("t-line").textContent = line; return; }
-    if (++scene.at < scene.lines.length) say(scene.lines[scene.at][0], scene.lines[scene.at][1]); else endScene();
-  }
-  function endScene() { var then = scene.then; scene = null; hush(); then(); }
-  function tell(i) { play([["coat", "Chapter " + (i + 1) + ". " + STORY[i].name]].concat(STORY[i].scene), function () { begin(STORY, i); }); }
+  var NAMES = { patch: "Patch", brass: "Sgt. Brass", rose: "Mme. Rose", zip: "The Zip", needle: "The Needle", nani: "Nani", tara: "Tara", coat: "", thimble: "Thimble", moth: "Moth", spool: "Old Spool", bead: "Little Bead", pin: "Steel Pin", odd: "Odd Button", fluff: "Fluff", tag: "Care Label" };
+  var PITCH = { needle: 880, nani: 330, tara: 700, coat: 260, patch: 520, brass: 180, rose: 640, zip: 95, thimble: 780, moth: 420, spool: 210, bead: 940, pin: 1250, odd: 300, fluff: 360, tag: 600 };
+  var line = [], typed = 0, speaker = "", mood = "", typeWait = 0, faceAt = -1, asking = null, chosen = 0, sceneDir = "", sceneWait = 0;
 
-  /* Lines spoken during a level, once each, on whichever half of the screen the player isn't in. */
-  function chatter() {
-    var c = Math.floor(run.x / Sim.TILE), r = Math.floor(run.y / Sim.TILE), low = run.y - Math.max(0, Math.min(run.L.rows * Sim.TILE - 336, run.y - 168)) > 150;
-    lines().forEach(function (q, i) {
-      if (said[i] || c < q[0] || r < q[1] || c >= q[0] + q[2] || r >= q[1] + q[3]) return;
-      said[i] = true; $("talk").className = low ? "top" : ""; say(q[4], q[5]); sayFor = 150 + q[5].length * 4;
+  /* "bead=0": was that the answer given? Nothing asked for means yes. */
+  function given(rule) { if (!rule) return true; var p = rule.split("="); return save.choice[p[0]] === +p[1]; }
+  /* Lay the whole line out at once, unseen, so words never jump to the next row while it is being typed. */
+  function say(who, text, how) {
+    var box = $("t-line"), style = "", word = null; speaker = who; mood = how || ""; line = []; typed = 0; typeWait = 0; faceAt = -1;
+    $("talk").hidden = false; $("t-who").textContent = NAMES[who]; box.textContent = ""; $("t-face").hidden = who === "coat"; $("talk").dataset.who = who;
+    text.split("").forEach(function (ch) {
+      if (ch === "*") { style = style ? "" : "shake"; return; }
+      if (ch === "_") { style = style ? "" : "sway"; return; }
+      if (ch === "|") { line.push(null); return; }
+      if (ch === " ") { word = null; box.appendChild(document.createTextNode(" ")); return; }
+      if (!word) { word = document.createElement("span"); box.appendChild(word); }
+      var e = document.createElement("i"); e.textContent = ch; if (style) { e.className = style; e.style.animationDelay = -(line.length % 9) * 0.09 + "s"; } word.appendChild(e); line.push(e);
     });
-    if (sayFor > 0) { $("talk").className = low ? "top" : ""; if (--sayFor === 0) hush(); }
   }
-  function lines() { return set[index].says || []; }
+  function hush() { $("talk").hidden = true; line = []; sayFor = 0; asking = null; }
+  function shown() { return typed >= line.length; }
+  function reveal(n) { while (typed < n && typed < line.length) { if (line[typed]) line[typed].classList.add("on"); typed++; } }
+  function typeOn(ticks) {
+    if (shown() || (typeWait += ticks) < 2) return;
+    while (typeWait >= 2 && !shown()) { typeWait -= line[typed] ? 2 : 22; reveal(typed + 1); }
+    if (typed % 3 === 0 && line[typed - 1]) tone(PITCH[speaker], PITCH[speaker] * 0.9, 0.03, speaker === "zip" ? "sawtooth" : "square", 0.02);
+  }
+  function portrait(now) {
+    var k = Math.floor(now / 125); if (k === faceAt) return; faceAt = k;
+    if (!$("talk").hidden && speaker && speaker !== "coat") drawFace($("t-face"), speaker, mood, !shown() && !!line[typed], now);
+  }
+
+  /* A conversation: see tale.js for how lines are written. A finishes the line, then moves on. B, C or Start skips
+     to the next question or the end. small: over the game instead of a picture. */
+  function play(lines, then, small) {
+    playing = false; $("menu").hidden = true; asking = null; $("console").classList.toggle("on", !!small);
+    if (!small && document.activeElement) document.activeElement.blur();
+    scene = { lines: lines.slice(), at: -1, then: then, small: small, place: "", cast: [], back: false }; scene.cast.mood = {};
+    $("t-scene").hidden = !!small; $("talk").className = small ? "small" + (low() ? " top" : "") : "scene";
+    sceneDir = "held"; if (small) deafUntil = performance.now() + 250; // a turn pressed just before doesn't skip a line
+    nextLine();
+  }
+  function nextLine(fast) {
+    if (asking) { answer(); return; }
+    if (scene.at >= 0 && !shown() && !fast) { reveal(line.length); return; }
+    while (++scene.at < scene.lines.length) {
+      var q = scene.lines[scene.at];
+      if (typeof q === "string") { scene.place = q.slice(1); scene.cast = []; scene.cast.mood = {}; continue; }
+      if (!Array.isArray(q)) { ask(q); return; }
+      if (!given(q[3])) continue;
+      if (scene.cast.indexOf(q[0]) < 0) scene.cast.push(q[0]);
+      scene.cast.mood[q[0]] = q[2] || ""; if (fast) continue;
+      say(q[0], q[1], q[2]); return;
+    }
+    endScene();
+  }
+  function ask(q) {
+    say(q.who, q.q); asking = q; chosen = 0; var box = $("t-pick"); box.innerHTML = ""; box.hidden = false; $("talk").classList.add("asks");
+    q.options.forEach(function (o, i) {
+      var b = document.createElement("button"); b.type = "button"; b.textContent = o; b.tabIndex = -1;
+      b.onclick = function () { if (performance.now() < deafUntil) return; choosing(i); answer(); }; box.appendChild(b);
+    });
+    choosing(0); deafUntil = Math.max(deafUntil, performance.now() + 350);
+  }
+  function choosing(i) { chosen = i; Array.prototype.forEach.call($("t-pick").children, function (b, n) { b.classList.toggle("at", n === i); }); }
+  function answer() {
+    if (!shown()) { reveal(line.length); return; }
+    var q = asking, more; asking = null; $("t-pick").hidden = true; $("talk").classList.remove("asks"); SOUND.move();
+    if (q.key) { save.choice[q.key] = chosen; store(); }
+    if (q.right === undefined) more = q.replies[chosen]; else if (chosen === q.right) { more = q.yes; SOUND.check(); } else { more = q.no; scene.back = true; SOUND.noflip(); }
+    scene.lines.splice.apply(scene.lines, [scene.at + 1, 0].concat(more)); nextLine();
+  }
+  function endScene() { var s = scene; scene = null; $("t-scene").hidden = true; $("t-pick").hidden = true; hush(); s.then(s.back); }
+  function steerScene(a, now) {
+    var d = a.y < -0.5 || a.x < -0.5 ? -1 : a.y > 0.5 || a.x > 0.5 ? 1 : 0;
+    if (!d) { sceneDir = ""; return; }
+    if (!asking || sceneDir === "held" || (d === sceneDir && now < sceneWait)) return;
+    sceneWait = now + 300; sceneDir = d; choosing((chosen + d + asking.options.length) % asking.options.length); SOUND.move();
+  }
+  var stage = 0; // how many seams are sewn at this point in the telling
+  function setting() { return { sewn: stage / STORY.length, gold: STORY.map(function (d) { return !!save.gold[d.name]; }), worn: stage >= STORY.length, zip: scene.cast.mood.zip }; }
+  function tell(i) {
+    stage = i;
+    play(["@shop", ["coat", "Chapter " + (i + 1) + ". |_" + STORY[i].name + "_"]].concat(TALE[i].scene), function () { begin(STORY, i); });
+    scene.place = TALE[i].scene[0].slice(1);
+  }
+
+  /* ---- people inside the level ---- */
+  function low() { return run.y - Math.max(0, Math.min(run.L.rows * Sim.TILE - 336, run.y - 168)) > 212; }
+  function inside(q) { var c = Math.floor(run.x / Sim.TILE), r = Math.floor(run.y / Sim.TILE); return c >= q[0] && r >= q[1] && c < q[0] + q[2] && r < q[1] + q[3]; }
+  /* Somebody wants a word. The clock and the buttons stop until they're done. In a chapter you have already
+     finished they only speak if they have something to ask that changes the story. */
+  function meet() {
+    if (set !== STORY || run.dead || run.dart || run.done) return false;
+    var all = run.L.def.folk.concat(run.L.def.asks);
+    for (var i = 0; i < all.length; i++) {
+      var f = all[i], here = inside(f.near);
+      if (!here) { f.close = false; continue; }
+      if (f.close) continue; f.close = true;
+      if (f.met) { if (f.again) remark(f.who, f.again); continue; }
+      var keyed = f.lines.concat(f.ask || []).some(function (q) { return q.key; });
+      if (run.replay && !keyed) { f.met = true; if (f.again) remark(f.who, f.again); continue; }
+      f.met = true; hush(); talkTo(f); return true;
+    }
+    return false;
+  }
+  function talkTo(f) {
+    draw(run); hud();
+    play(f.lines.concat(f.ask || []), function (back) { if (back) { f.met = false; f.close = false; sendBack(); } resume(); }, true);
+  }
+  /* A wrong answer: back to the checkpoint before this one. What was picked up stays picked up. */
+  function sendBack() {
+    var here = run.check < 0 ? 0 : run.L.checks[run.check].zone, before = -1;
+    run.L.checks.forEach(function (c, i) { if (c.zone < here && (before < 0 || c.zone > run.L.checks[before].zone)) before = i; });
+    var to = before < 0 ? run.L.start : run.L.checks[before]; run.check = before; run.x = to.x; run.y = to.y; run.color = "a"; run.cool = run.want = 0; run.needle = false; run.dart = null; run.grace = 0;
+    run.L.def.folk.forEach(function (f) { f.close = false; }); SOUND.swap();
+  }
+  function remark(who, text, how) { $("talk").className = low() ? "top" : ""; $("t-pick").hidden = true; say(who, text, how); sayFor = 150 + text.length * 4; }
+  function chatter() {
+    if (set !== STORY) return;
+    TALE[index].says.forEach(function (q, i) { if (said[i] || !inside(q)) return; said[i] = true; remark(q[4], q[5], q[6]); });
+    if (sayFor > 0) { $("talk").className = low() ? "top" : ""; if (--sayFor === 0) hush(); }
+  }
   function help() {
     function page(title, text, at) {
       menu(title, text, [{ label: at ? "Back" : "More", go: at ? home : more }], { small: true, back: at ? help : home });
     }
     function more() {
-      page("How to play", "<p>Gates and coloured pellets need their own colour. Dye floor changes yours. Locks open when you've done everything nearby.</p>" +
+      page("How to play", "<p>Gates and coloured pellets need their own colour. Dye floor changes yours. Locks open when you've done everything nearby. In the story, listen: guards ask questions, and people remember what you tell them.</p>" +
         "<p>Red cushions hold pins. With a pin, B stitches: you dart three tiles, nothing can hurt you, and any tear you cross is sewn shut.</p>", 1);
     }
     page("How to play", "<p>Buttons that match your colour turn hollow and can't hurt you. The other colour kills. Steel always kills.</p><p>Pick up everything, then reach the chequered exit.</p>" +
@@ -204,15 +299,22 @@
         more ? [{ label: story ? "Next chapter" : "Next level", go: function () { if (story) tell(i + 1); else begin(all, i + 1); } }, again, pick]
           : story ? [{ label: "See the coat", go: coat }, pick, { label: "Arcade", go: levels }] : [pick, again], { small: true, back: pick.go, pause: true });
     }
-    var last = (d.end || []).concat(story && !more ? STORY.sunrise(goldCount()) : []);
-    if (last.length) { deafUntil = performance.now() + 400; play(last, function () { results(); deafUntil = 0; }); } else results();
+    var last = ((story && TALE[i].end) || []).concat(story && !more ? TALE.sunrise(goldCount()) : []);
+    stage = story ? i + 1 : 0; if (last.length) { deafUntil = performance.now() + 400; play(last, function () { results(); deafUntil = 0; }); } else results();
   }
   function applyLook() { document.body.dataset.look = save.look; setLook(save.look); setOutfit(save.outfit); }
 
   /* ---- playing ---- */
+  var goal = "";
+  /* A chapter as it is for this player: its people are in place, and anyone they helped has helped back. */
+  function staged(d, i) {
+    function copy(f) { return Object.assign({}, f); }
+    return Object.assign({}, d, { foes: d.foes.filter(function (f) { return !f.help || !given(f.help); }), dark: d.dark && (given("moth=0") ? d.dark * 1.45 : d.dark),
+      theme: i, folk: (TALE[i].folk || []).map(copy), asks: (TALE[i].asks || []).map(copy) });
+  }
   function begin(all, i) {
-    var d = all[i]; set = all; index = i; run = Sim.create(Sim.compile(d)); said = {}; hush();
-    beatOf = d.foes.reduce(function (n, f) { return f.beat || n; }, 0); $("hint").textContent = d.hint || "";
+    var d = all[i]; set = all; index = i; run = Sim.create(Sim.compile(all === STORY ? staged(d, i) : d)); run.replay = all === STORY && !!save.best[d.name]; said = {}; hush();
+    beatOf = d.foes.reduce(function (n, f) { return f.beat || n; }, 0); goal = ""; $("hint").textContent = d.hint || "";
     $("l-b").textContent = run.L.needles ? "stitch" : "retry"; $("b-b").setAttribute("aria-label", "B: " + $("l-b").textContent); resume();
   }
   /* R, or B where there are no pins, restarts a small level. In a big one it goes back to the last checkpoint and counts as a death. */
@@ -227,6 +329,7 @@
   function hud() {
     var b = save.best[set[index].name];
     $("h-level").textContent = index + 1; $("h-pellets").textContent = Sim.count(run.got & run.L.need) + "/" + Sim.count(run.L.need);
+    if (set === STORY) { var z = run.check < 0 ? 0 : run.L.checks[run.check].zone, g = TALE[index].goals[z]; if (g !== goal) { goal = g; $("hint").textContent = g; } }
     $("b-b").classList.toggle("ready", run.needle);
     $("h-deaths").textContent = run.deaths; $("h-time").textContent = (run.t / 60).toFixed(1); $("h-best").textContent = b ? b.toFixed(1) : "--";
   }
@@ -236,13 +339,18 @@
   function aim() {
     return { x: clamp(on("right") - on("left") + stick.x + gp.x), y: clamp(on("down") - on("up") + stick.y + gp.y) };
   }
+  var sceneAt = -1;
   function frame(now) {
     requestAnimationFrame(frame);
     pollGamepad();
     var a = aim();
     if (!stickHeld) { $("cap").style.setProperty("--x", a.x && a.y ? a.x * 0.72 : a.x); $("cap").style.setProperty("--y", a.x && a.y ? a.y * 0.72 : a.y); }
-    if (scene) { typeOn(sceneLast ? Math.min(6, (now - sceneLast) / STEP) : 0); sceneLast = now; taps = {}; return; }
-    sceneLast = 0;
+    portrait(now);
+    if (scene) {
+      typeOn(last ? Math.min(6, (now - last) / STEP) : 0); last = now; taps = {}; steerScene(a, now);
+      if (scene && !scene.small && Math.floor(now / 125) !== sceneAt) { sceneAt = Math.floor(now / 125); drawScene($("t-scene"), scene.place, setting(), scene.cast, shown() ? "" : speaker, now); }
+      return;
+    }
     if (!playing) { taps = {}; steerMenu(a, now); return; }
     acc += last ? Math.min(now - last, 100) : 0; last = now;
     if (acc >= STEP) taps = {};
@@ -253,7 +361,9 @@
       if (ev.indexOf("death") >= 0) buzz(60);
       if (beatOf) { var u = run.t % beatOf; if (u === 0) SOUND.swap(); else if (u === beatOf - Sim.HOLLOW || u === beatOf - Sim.HOLLOW / 2) SOUND.tick(); }
       chatter(); typeOn(1);
+      if (ev.indexOf("gold") >= 0 && set === STORY) { var pic = index; draw(run); hush(); play(["@photo" + pic].concat(TALE[pic].photo), resume); return; }
       if (run.done) { draw(run); hud(); finish(); return; }
+      if (meet()) return;
     }
     draw(run, a.x || a.y ? [Math.sign(a.x), Math.sign(a.y)] : null); hud();
   }
@@ -274,7 +384,7 @@
   function buzz(ms) { if (navigator.vibrate) try { navigator.vibrate(ms); } catch (e) {} }
   function press(k) {
     if (!playing && performance.now() < deafUntil) return; // so a last-moment turn doesn't skip the results
-    if (scene) { if (k === "a") nextLine(); else endScene(); return; }
+    if (scene) { if (k === "a") nextLine(); else if (!asking) nextLine(true); return; }
     if (k === "a") { if (playing) flip = true; else choose(); }
     else if (k === "b") { if (playing) { if (run.L.needles) pin = true; else retry(); } else if (back) back(); }
     else if (k === "c") { if (playing) pause(); else if (back) back(); }
