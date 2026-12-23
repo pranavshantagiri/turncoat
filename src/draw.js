@@ -21,6 +21,7 @@
     pellet: [".####.", "######", "######", "######", "######", ".####."]
   };
   var cvs = document.getElementById("cvs"), ctx = cvs.getContext("2d"), look = LOOKS.midnight, floor = null, floorOf = null, face = [0, 0];
+  var cam = null, floorK = 1, camOf = null;
 
   function solid(ch) { return ch === " " || ch === "#"; }
   function resize() {
@@ -31,19 +32,20 @@
   /* The maze never changes within a level, so paint it once. Growing the floor and filling it in
      again, smaller each time, leaves the double neon outline. */
   function paintFloor(L) {
-    floor = document.createElement("canvas"); floor.width = cvs.width; floor.height = cvs.height; floorOf = L;
-    var g = floor.getContext("2d"), k = cvs.width / W;
-    g.scale(k, k); g.fillStyle = look.bg; g.fillRect(0, 0, W, H);
+    var k = floorK = cvs.width / W; floorOf = L;
+    floor = document.createElement("canvas"); floor.width = Math.ceil(L.cols * T * k); floor.height = Math.ceil(L.rows * T * k);
+    var g = floor.getContext("2d");
+    g.scale(k, k); g.fillStyle = look.bg; g.fillRect(0, 0, L.cols * T, L.rows * T);
     [[7, look.wall], [5.4, look.bg], [3, look.wall], [1.4, look.bg]].forEach(function (p) {
       g.fillStyle = p[1]; g.beginPath();
       L.tiles.forEach(function (ch, i) {
-        if (!solid(ch)) g.roundRect((i % S.COLS) * T - p[0], (i / S.COLS | 0) * T - p[0], T + p[0] * 2, T + p[0] * 2, p[0]);
+        if (!solid(ch)) g.roundRect((i % L.cols) * T - p[0], (i / L.cols | 0) * T - p[0], T + p[0] * 2, T + p[0] * 2, p[0]);
       });
       g.fill();
     });
     L.tiles.forEach(function (ch, i) {
       if (ch !== "S" && ch !== "C" && ch !== "E") return;
-      g.fillStyle = look.safe; g.fillRect((i % S.COLS) * T, (i / S.COLS | 0) * T, T + 0.3, T + 0.3);
+      g.fillStyle = look.safe; g.fillRect((i % L.cols) * T, (i / L.cols | 0) * T, T + 0.3, T + 0.3);
     });
   }
 
@@ -75,11 +77,19 @@
     var L = s.L, t = s.t; resize();
     if (dir) face = dir;
     if (!floor || floorOf !== L) paintFloor(L);
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(floor, 0, 0);
-    ctx.scale(cvs.width / W, cvs.width / W);
+    // the camera trails the player and stops at the edges; one-screen levels never move
+    var k = cvs.width / W, tx = Math.max(0, Math.min(L.cols * T - W, s.x - W / 2)), ty = Math.max(0, Math.min(L.rows * T - H, s.y - H / 2));
+    if (!cam || camOf !== s) { cam = { x: tx, y: ty }; camOf = s; }
+    cam.x += (tx - cam.x) * 0.12; cam.y += (ty - cam.y) * 0.12;
+    var cx = Math.round(cam.x * k) / k, cy = Math.round(cam.y * k) / k;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = look.bg; ctx.fillRect(0, 0, cvs.width, cvs.height);
+    ctx.drawImage(floor, -Math.round(cx * k), -Math.round(cy * k));
+    ctx.scale(k, k); ctx.translate(-cx, -cy);
+    function seen(x, y) { return x > cx - 30 && y > cy - 30 && x < cx + W + 30 && y < cy + H + 30; }
     var ready = S.count(s.got) === L.pellets.length, blink = t % 40 < 26;
     L.tiles.forEach(function (ch, i) {
-      var x = (i % S.COLS) * T, y = (i / S.COLS | 0) * T, j;
+      var x = (i % L.cols) * T, y = (i / L.cols | 0) * T, j;
+      if (ch === "." || ch === " " || ch === "#" || !seen(x, y)) return;
       if (ch === "a" || ch === "b") {
         ctx.fillStyle = COAT[ch];
         if (ch === s.color) for (j = 2; j < T; j += 8) { ctx.fillRect(x + 1, y + j, 2, 4); ctx.fillRect(x + T - 3, y + j, 2, 4); }
@@ -90,9 +100,13 @@
         // yellow dye is dotted, pink dye is dashed
         for (j = 0; j < 4; j++) { var ox = x + (j % 2) * 12 + 4, oy = y + (j / 2 | 0) * 12 + 4; ctx.fillRect(ox, oy, ch === "A" ? 4 : 8, ch === "A" ? 4 : 2); }
         ctx.globalAlpha = 1;
+      } else if (S.shut(L, ch, s.got)) {
+        ctx.fillStyle = look.pellet; ctx.globalAlpha = 0.85; ctx.fillRect(x + 1, y + 1, T - 2, T - 2);
+        ctx.globalAlpha = 1; ctx.fillStyle = look.bg; ctx.fillRect(x + 4, y + 4, T - 8, T - 8);
+        ctx.fillStyle = look.pellet; ctx.fillRect(x + 9, y + 7, 6, 6); ctx.fillRect(x + 10.5, y + 12, 3, 6);
       } else if (ch === "E") {
         ctx.globalAlpha = ready ? (blink ? 0.85 : 0.5) : 0.22; ctx.fillStyle = look.exit;
-        for (j = 0; j < 9; j++) if ((j + (i % S.COLS) + (i / S.COLS | 0)) % 2) ctx.fillRect(x + (j % 3) * 8, y + (j / 3 | 0) * 8, 8, 8);
+        for (j = 0; j < 9; j++) if ((j + (i % L.cols) + (i / L.cols | 0)) % 2) ctx.fillRect(x + (j % 3) * 8, y + (j / 3 | 0) * 8, 8, 8);
         ctx.globalAlpha = 1;
       }
     });
@@ -100,18 +114,48 @@
       ctx.strokeStyle = look.exit; ctx.globalAlpha = i === s.check ? 1 : 0.4; ctx.lineWidth = 2; ctx.strokeRect(c.x - 6, c.y - 6, 12, 12); ctx.globalAlpha = 1;
     });
     L.pellets.forEach(function (o, i) { 
-      if (s.got & (1 << i)) return;
+      if (s.got & (1 << i) || !seen(o.x, o.y)) return;
       if (!o.k) sprite(ART.pellet, o.x, o.y, look.pellet, blink ? 2 : 1.6);
       else sprite(ART["p" + o.k], o.x, o.y, COAT[o.k], o.k === s.color ? (blink ? 2.4 : 2) : 1.8);
      });
     S.positions(L, t).forEach(function (p, i) {
+      if (!seen(p[0], p[1])) return;
       var k = S.kindAt(L.foes[i], t);
       if (k === "-") { sprite(ART.faint, p[0], p[1], COAT[S.kindAt(L.foes[i], t + S.HOLLOW)], 2); return; }
       // your own colour turns into an empty ring: nothing there to hit
       if (k === s.color) sprite(ART.ring, p[0], p[1], COAT[k]); else sprite(ART[k], p[0], p[1], k === "x" ? look.steel : COAT[k]);
     });
     patch(s);
+    if (L.cols > S.COLS || L.rows > S.ROWS) pointer(s, cx, cy, blink);
   }
+
+  /* In big levels an arrow at the edge of the screen points to the nearest thing left to do. */
+  function pointer(s, cx, cy, blink) {
+    var L = s.L, best = null, near = 1e9, zone = 99;
+    L.pellets.forEach(function (o, i) { if (!(s.got & (1 << i))) zone = Math.min(zone, o.zone); });
+    function look2(x, y) { var d = Math.hypot(x - s.x, y - s.y); if (d < near) { near = d; best = [x, y]; } }
+    if (zone < 99) L.pellets.forEach(function (o, i) { if (!(s.got & (1 << i)) && o.zone === zone) look2(o.x, o.y); });
+    else L.tiles.forEach(function (ch, i) { if (ch === "E") look2((i % L.cols + 0.5) * T, ((i / L.cols | 0) + 0.5) * T); });
+    if (!best || !blink || (best[0] > cx && best[0] < cx + W && best[1] > cy && best[1] < cy + H)) return;
+    var a = Math.atan2(best[1] - cy - H / 2, best[0] - cx - W / 2), m = 16;
+    var f = Math.min((W / 2 - m) / Math.abs(Math.cos(a) || 1e-6), (H / 2 - m) / Math.abs(Math.sin(a) || 1e-6));
+    ctx.save(); ctx.translate(cx + W / 2 + Math.cos(a) * f, cy + H / 2 + Math.sin(a) * f); ctx.rotate(a);
+    ctx.fillStyle = look.pellet; ctx.fillRect(-8, -7, 4, 14); ctx.fillRect(-4, -5, 4, 10); ctx.fillRect(0, -3, 4, 6); ctx.fillRect(4, -1, 3, 2);
+    ctx.restore();
+  }
+
+  /* The cast, drawn big for conversations. Letters pick a colour. */
+  var FACES = {
+    patch: ["yyyyypppppp", "yyyyypppppp", "ywwyyppwwpp", "ywwyyppwwpp", "ywkyyppwkpp", "ywkyyppwkpp", "yyyyypppppp", "yyyyypppppp", "yykkkkkkkpp", "yyyyypppppp", "yyyyypppppp"],
+    brass: ["..ggggggg..", ".gggggsgggg", "kkkkkkkkkkk", "..yyyyyyy..", ".yykkykkyy.", ".yywkywkyy.", ".yyyyyyyyy.", ".ykkkkkkky.", ".yyyyyyyyy.", "..ykkkkky..", "...yyyyy..."],
+    rose: ["...rr......", "..rrrr.....", "..prrppp...", ".ppppppppp.", ".pkkppkkpp.", ".pwkppwkpp.", ".ppppppppp.", ".pppprrppp.", ".ppprrrrpp.", "..ppprrpp..", "...ppppp..."],
+    zip: ["...sssss...", "..sssssss..", ".skkssskks.", ".srkssskrs.", ".sssssssss.", ".skskskskss", ".kskskskskk", ".skskskskss", "..sssssss..", "....sss....", "....s.s...."]
+  };
+  var INK = { y: "#ffd21f", p: "#ff4b9b", w: "#fff", k: "#07060f", g: "#8a6a10", s: "#cfd4e6", r: "#e0262d" };
+  root.drawFace = function (canvas, who) {
+    var g = canvas.getContext("2d"), art = FACES[who], d = 8; canvas.width = canvas.height = 11 * d;
+    art.forEach(function (row, y) { row.split("").forEach(function (ch, x) { if (INK[ch]) { g.fillStyle = INK[ch]; g.fillRect(x * d, y * d, d, d); } }); });
+  };
   root.draw = draw;
   root.setLook = function (name) { look = LOOKS[name] || LOOKS.midnight; floor = null; };
 })(window);

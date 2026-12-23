@@ -17,22 +17,31 @@
   function other(c) { return c === "a" ? "b" : "a"; }
   function center(n) { return n * TILE + TILE / 2; }
 
-  /* Turn a level definition into something fast to query. */
+  /* Turn a level definition into something fast to query. Small levels are drawn as text in def.map.
+     Big ones are built from blocks in def.build: [tile, column, row, width, height, zone]. */
   function compile(def) {
-    var tiles = [], pellets = [], checks = [], start = null, r, c;
-    for (r = 0; r < ROWS; r++) {
-      var row = (def.map[r] || "").split("");
-      for (c = 0; c < COLS; c++) {
-        var ch = row[c] || " ";
-        if (ch === "S" && !start) start = { x: center(c), y: center(r) };
-        if (ch === "o" || ch === "y" || ch === "p") pellets.push({ x: center(c), y: center(r), k: { y: "a", p: "b" }[ch] });
-        if (ch === "C") checks.push({ c: c, r: r, x: center(c), y: center(r) });
-        tiles.push(ch);
+    var cols = def.size ? def.size[0] : COLS, rows = def.size ? def.size[1] : ROWS;
+    var tiles = [], zone = [], pellets = [], checks = [], locks = {}, start = null, r, c;
+    for (r = 0; r < rows; r++) for (c = 0; c < cols; c++) tiles.push(((def.map || [])[r] || "")[c] || " ");
+    (def.build || []).forEach(function (b) {
+      for (var y = b[2]; y < b[2] + (b[4] || 1); y++) for (var x = b[1]; x < b[1] + (b[3] || 1); x++) {
+        if (x < 0 || y < 0 || x >= cols || y >= rows) throw new Error(def.name + ": block outside the level " + b);
+        tiles[y * cols + x] = b[0]; zone[y * cols + x] = b[5] || 0;
       }
-    }
+    });
+    tiles.forEach(function (ch, i) {
+      var c = i % cols, r = (i / cols) | 0, at = { c: c, r: r, x: center(c), y: center(r), zone: zone[i] || 0 };
+      if (ch === "S" && !start) start = at;
+      if (ch === "o" || ch === "y" || ch === "p") {
+        at.k = { y: "a", p: "b" }[ch];
+        if (at.zone) locks[at.zone] = (locks[at.zone] || 0) | (1 << pellets.length);
+        pellets.push(at);
+      }
+      if (ch === "C") checks.push(at);
+    });
     if (!start) throw new Error(def.name + ": no S tile");
     if (def.start) start = { x: center(def.start[0]), y: center(def.start[1]) };
-    return { def: def, name: def.name, tiles: tiles, pellets: pellets, checks: checks,
+    return { def: def, name: def.name, cols: cols, rows: rows, tiles: tiles, pellets: pellets, checks: checks, locks: locks,
       start: start, foes: def.foes.map(compileFoe), memo: [] };
   }
 
@@ -67,7 +76,7 @@
   /* Beat buttons swap colour every f.beat ticks. Just before each swap they go hollow ("-") and hurt nobody. */
   function kindAt(f, t) {
     if (!f.beat) return f.k;
-    var u = (t + f.off) % (2 * f.beat);
+    var u = (t + (f.off || 0)) % (2 * f.beat);
     if (u % f.beat >= f.beat - HOLLOW) return "-";
     return u < f.beat ? f.k : other(f.k);
   }
@@ -80,18 +89,20 @@
 
   function tileAt(L, x, y) {
     var c = Math.floor(x / TILE), r = Math.floor(y / TILE);
-    return c < 0 || r < 0 || c >= COLS || r >= ROWS ? " " : L.tiles[r * COLS + c];
+    return c < 0 || r < 0 || c >= L.cols || r >= L.rows ? " " : L.tiles[r * L.cols + c];
   }
 
   /* Dye floor sets your colour, and you can't turn while you stand on it. */
   function dyeAt(L, x, y) { return { A: "a", B: "b" }[tileAt(L, x, y)] || null; }
 
-  /* Can the patch stand here while wearing this colour? Buttonholes "a"/"b" only admit their own. */
-  function fits(L, x, y, color) {
+  /* Can the patch stand here while wearing this colour? Gates "a"/"b" only admit their own,
+     and lock 1 to 9 opens once every pellet in that zone is eaten. */
+  function shut(L, ch, got) { return ch >= "1" && ch <= "9" && ((got || 0) & L.locks[ch]) !== L.locks[ch]; }
+  function fits(L, x, y, color, got) {
     var e = HALF - 0.01;
     for (var i = 0; i < 4; i++) {
       var ch = tileAt(L, x + (i & 1 ? e : -e), y + (i & 2 ? e : -e));
-      if (ch === " " || ch === "#") return false;
+      if (ch === " " || ch === "#" || shut(L, ch, got)) return false;
       if ((ch === "a" || ch === "b") && ch !== color) return false;
     }
     return true;
@@ -124,10 +135,10 @@
   /* Move along one axis, closing the last gap to a wall. If a corner is just in the way, slip round it. */
   function slide(s, dx, dy, assist) {
     var L = s.L, f, n, k, sx = dx ? 0 : 1, sy = dx ? 1 : 0;
-    for (f = 1; f > 0.2; f /= 2) if (fits(L, s.x + dx * f, s.y + dy * f, s.color)) { s.x += dx * f; s.y += dy * f; return; }
+    for (f = 1; f > 0.2; f /= 2) if (fits(L, s.x + dx * f, s.y + dy * f, s.color, s.got)) { s.x += dx * f; s.y += dy * f; return; }
     if (!assist) return;
     for (n = 1; n <= NUDGE; n++) for (k = -1; k <= 1; k += 2)
-      if (fits(L, s.x + sx * n * k + dx, s.y + sy * n * k + dy, s.color) && fits(L, s.x + sx * k, s.y + sy * k, s.color)) {
+      if (fits(L, s.x + sx * n * k + dx, s.y + sy * n * k + dy, s.color, s.got) && fits(L, s.x + sx * k, s.y + sy * k, s.color, s.got)) {
         s.x += sx * k; s.y += sy * k; return;
       }
   }
@@ -152,7 +163,7 @@
     }
     if (input.flip) s.want = FLIP_BUFFER;
     if (s.want > 0) {
-      var open = fits(L, s.x, s.y, other(s.color)) && !dyeAt(L, s.x, s.y);
+      var open = fits(L, s.x, s.y, other(s.color), s.got) && !dyeAt(L, s.x, s.y);
       if (s.cool === 0 && open) {
         s.color = other(s.color); s.cool = FLIP_COOLDOWN; s.want = 0; ev.push("flip");
       } else {
@@ -165,7 +176,7 @@
     if (dy) slide(s, 0, dy, !dx);
 
     var dye = dyeAt(L, s.x, s.y);
-    if (dye && dye !== s.color && fits(L, s.x, s.y, dye)) { s.color = dye; s.want = 0; ev.push("dye"); }
+    if (dye && dye !== s.color && fits(L, s.x, s.y, dye, s.got)) { s.color = dye; s.want = 0; ev.push("dye"); }
 
     if (deadly(L, s.x, s.y, s.color, s.t)) {
       s.deaths++; s.dead = DEATH_TICKS; ev.push("death");
@@ -174,23 +185,25 @@
     for (var i = 0; i < L.pellets.length; i++) {
       if (!(s.got & (1 << i)) && (!L.pellets[i].k || L.pellets[i].k === s.color) && touches(s.x, s.y, L.pellets[i].x, L.pellets[i].y, 6, HALF)) {
         s.got |= 1 << i; ev.push("pellet");
+        var z = L.pellets[i].zone; if (z && (s.got & L.locks[z]) === L.locks[z]) ev.push("unlock");
       }
     }
     var here = tileAt(L, s.x, s.y);
     if (here === "C") {
       for (var j = 0; j < L.checks.length; j++) {
-        if (tileAtIndex(s.x, s.y) === L.checks[j].r * COLS + L.checks[j].c && (s.check !== j || s.saved !== s.got)) {
-          s.check = j; s.saved = s.got; ev.push("check");
+        var at = L.checks[j];
+        if (at.c === Math.floor(s.x / TILE) && at.r === Math.floor(s.y / TILE) && (s.check !== j || s.saved !== s.got)) {
+          if (s.saved !== s.got || s.check < 0 || at.zone !== L.checks[s.check].zone) ev.push("check");
+          s.check = j; s.saved = s.got;
         }
       }
     }
     if (here === "E" && count(s.got) === L.pellets.length) { s.done = true; ev.push("done"); }
     return ev;
   }
-  function tileAtIndex(x, y) { return Math.floor(y / TILE) * COLS + Math.floor(x / TILE); }
 
   root.Sim = { kindAt: kindAt, dyeAt: dyeAt, tileAt: tileAt, TILE: TILE, COLS: COLS, ROWS: ROWS, SPEED: SPEED, HALF: HALF, FLIP_COOLDOWN: FLIP_COOLDOWN,
-    DEATH_TICKS: DEATH_TICKS, compile: compile, positions: positions, CYCLE: CYCLE, HOLLOW: HOLLOW, fits: fits, deadly: deadly,
+    DEATH_TICKS: DEATH_TICKS, compile: compile, shut: shut, HURT: HURT, HIT: HIT, touches: touches, positions: positions, CYCLE: CYCLE, HOLLOW: HOLLOW, fits: fits, deadly: deadly,
     create: create, step: step, count: count, other: other, center: center };
   if (typeof module !== "undefined") module.exports = root.Sim;
 })(typeof window !== "undefined" ? window : globalThis);

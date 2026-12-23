@@ -43,64 +43,25 @@
     return out;
   }
 
+  /* Steel teeth above and below rows r0 to r1 that open and close in a wave. It travels right a little
+     slower than the player. */
+  function teeth(c0, c1, r0, r1) {
+    var out = [], reach = (r1 - r0 - 1) / 2;
+    for (var c = c0; c <= c1; c++) {
+      var u = -(c - c0) / 16; u -= Math.floor(u);
+      out.push(go("x", [c, r0], [c, r0 + reach], 240, u), go("x", [c, r1], [c, r1 - reach], 240, u),
+        go("x", [c, r0 - 1], [c, r0 + reach - 1], 240, u), go("x", [c, r1 + 1], [c, r1 - reach + 1], 240, u));
+    }
+    return out;
+  }
+  /* n arms around a hub, colours repeating through ks. */
+  function wheel(ks, c, r, r0, r1, n, T, dir) {
+    var out = [];
+    for (var i = 0; i < n; i++) out = out.concat(spoke(ks[i % ks.length], c, r, r0, r1, T, i / n, dir));
+    return out;
+  }
+
   var LEVELS = [
-    { name: "First Fitting", par: 5, turns: 2, hint: "Matching buttons can't hurt you. A turns you.",
-      map: [
-        "", "", "", "",
-        " ###################### ",
-        " #SSS...............EE# ",
-        " #SSS...............EE# ",
-        " #SSS........o......EE# ",
-        " #SSS...............EE# ",
-        " ###################### "],
-      foes: [].concat(curtain("a", 7, 5, 8), curtain("b", 11, 5, 8), curtain("a", 15, 5, 8)) },
-
-    { name: "Steel", par: 4.5, turns: 2, hint: "Steel buttons match nothing.",
-      map: [
-        "", "", "",
-        " ###################### ",
-        " #SS................EE# ",
-        " #SS................EE# ",
-        " #SS....o.......o...EE# ",
-        " #SS................EE# ",
-        " #SS................EE# ",
-        " ###################### "],
-      foes: [].concat(slide("b", 8, 10, 4, 8, 120, 0), slide("a", 13, 15, 4, 8, 120, 0.5),
-        [go("x", [6, 4], [6, 8], 80), go("x", [11, 4], [11, 8], 120), go("x", [12, 8], [12, 4], 120), go("x", [17, 8], [17, 4], 80)]) },
-
-    { name: "Pinstripe", par: 6.5, turns: 4, hint: "",
-      map: [
-        "", "", "",
-        " ###################### ",
-        " #SS................EE# ",
-        " #SS.....o..........EE# ",
-        " #SS................EE# ",
-        " #SS...........o....EE# ",
-        " #SS................EE# ",
-        " ###################### "],
-      foes: [].concat(slide("a", 5, 7, 4, 8, 120, 0), slide("b", 7, 9, 4, 8, 120, 0.5), slide("a", 10, 12, 4, 8, 120, 0),
-        slide("b", 12, 14, 4, 8, 120, 0.5), slide("a", 15, 17, 4, 8, 120, 0)) },
-
-    { name: "Buttonholes", par: 11, turns: 4, hint: "Gates only open for their own colour.",
-      map: [
-        "",
-        " ###################### ",
-        " #SS...a.....b......### ",
-        " #SS...a.....b..o...### ",
-        " #SS...a.....b......### ",
-        " ################bb#### ",
-        " ###......a.........### ",
-        " ###..o...a.........### ",
-        " ###......a.........### ",
-        " ####bb################ ",
-        " ###......a.....b...EE# ",
-        " ###......a..o..b...EE# ",
-        " ###......a.....b...EE# ",
-        " ###################### "],
-      foes: [go("b", [9, 2], [9, 4], 80), go("a", [11, 4], [11, 2], 80), go("b", [15, 2], [15, 4], 60), go("a", [18, 2], [18, 4], 60),
-        go("a", [16, 6], [16, 8], 80), go("b", [14, 8], [14, 6], 80), go("a", [12, 6], [12, 8], 80), go("a", [7, 6], [7, 8], 60),
-        go("a", [7, 10], [7, 12], 60), go("b", [8, 12], [8, 10], 80), go("a", [12, 10], [12, 12], 60), go("b", [14, 12], [14, 10], 60), go("a", [17, 10], [17, 12], 60)] },
-
     { name: "The Vat", par: 5, turns: 3, hint: "Dye floor changes your colour for you.",
       map: [
         "", "", "",
@@ -143,6 +104,22 @@
         return all.concat(spoke(i % 2 ? "b" : "a", 11.5, 6.5, 1, 4, 240, i / 6));
       }, curtain("b", 5, 6, 7).concat(curtain("a", 18, 6, 7))) },
 
+    { name: "Double Door", par: 14, turns: 1, hint: "",
+      map: [
+        "",
+        " ###################### ",
+        " #S.p.......y.......yE# ",
+        " #S..................E# ",
+        " #S..................E# ",
+        " #S..................E# ",
+        " #S..................E# ",
+        " #S..................E# ",
+        " #S..................E# ",
+        " #S..................E# ",
+        " #S.y.......p.......pE# ",
+        " ###################### "],
+      foes: wheel(["a", "b"], 7.5, 6, 1, 4, 6, 240).concat(wheel(["b", "a"], 16, 6, 1, 4, 6, 240, -1)) },
+
     { name: "On the Beat", par: 15, turns: 1, hint: "They swap together. Turn while they're hollow.",
       map: [
         "", "",
@@ -174,6 +151,24 @@
       foes: [].concat(circuit(["b"], [[7, 4], [10, 4], [10, 8], [7, 8]], 7, 240),
         circuit(["a"], [[13, 8], [17, 8], [17, 4], [13, 4]], 8, 240), [go("x", [15, 5], [15, 7], 120)]) },
 
+    { name: "Clockwork", par: 16, turns: 1, hint: "",
+      map: [
+        "     ##############     ",
+        "    #y............p#    ",
+        "    #..............#    ",
+        "    #..............#    ",
+        "    #..............#    ",
+        " ####..............#### ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " ####..............#### ",
+        "    #..............#    ",
+        "    #..............#    ",
+        "    #..............#    ",
+        "    #p............y#    ",
+        "     ##############     "],
+      foes: wheel(["a", "b"], 11.5, 6.5, 1, 2, 4, 160, -1).concat(wheel(["a", "b"], 11.5, 6.5, 3, 6, 6, 240)) },
+
     { name: "Hem Line", par: 20, turns: 4, hint: "",
       map: [
         "",
@@ -195,6 +190,23 @@
         curtain("a", 10, 6, 7), slide("b", 5, 9, 6, 7, 80, 0), slide("b", 11, 14, 6, 7, 80, 0.5),
         [go("x", [4, 8], [5, 8], 80), go("x", [4, 9], [5, 9], 120)],
         slide("a", 7, 17, 10, 11, 240, 0), slide("b", 7, 17, 10, 11, 240, 0.5), curtain("b", 13, 10, 11)) },
+
+    { name: "Zipper", par: 7, turns: 3, hint: "Run with the wave.",
+      map: [
+        "",
+        " ###################### ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " #SS....y....p......EE# ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " #SS................EE# ",
+        " ###################### "],
+      foes: [].concat(teeth(5, 18, 2, 11), curtain("b", 7, 2, 11), curtain("a", 11, 2, 11), curtain("b", 15, 2, 11)) },
 
     { name: "Made to Measure", par: 22, turns: 4, hint: "",
       map: [
@@ -222,5 +234,6 @@
   ];
 
   root.LEVELS = LEVELS;
-  if (typeof module !== "undefined") module.exports = LEVELS;
+  root.MAKE = { curtain: curtain, slide: slide, go: go, circuit: circuit, spoke: spoke, beat: beat, teeth: teeth, wheel: wheel };
+  if (typeof module !== "undefined") module.exports = { LEVELS: LEVELS, MAKE: root.MAKE };
 })(typeof window !== "undefined" ? window : globalThis);

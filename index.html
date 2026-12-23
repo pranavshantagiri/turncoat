@@ -25,6 +25,11 @@
         <div><small>Best</small><b id="h-best">--</b></div>
       </header>
       <canvas id="cvs" aria-label="Game board"></canvas>
+      <div id="talk" hidden>
+        <canvas id="t-face" aria-hidden="true"></canvas>
+        <div><b id="t-who"></b><p id="t-line" aria-live="polite"></p></div>
+        <i id="t-more">A</i>
+      </div>
       <section id="menu" role="dialog" aria-labelledby="m-title">
         <h1 id="m-title"></h1>
         <div id="m-text"></div>
@@ -45,6 +50,7 @@
 </main>
 <script src="src/sim.js"></script>
 <script src="src/levels.js"></script>
+<script src="src/story.js"></script>
 <script src="src/draw.js"></script>
 <script src="src/main.js"></script>
 </body>
