@@ -1,12 +1,18 @@
 # Turncoat
 
-A hard little arcade game that runs in the browser, played on an old-school console with a stick and three big buttons. You have two sides, yellow and pink. Buttons that match you pass straight through. The other colour kills you, and steel always does.
+![Level 4: rings of yellow and pink buttons on a handheld console](docs/level.webp)
 
-**Play:** https://pranavshantagiri.github.io/turncoat/
+You're yellow on one side and pink on the other. Buttons in your colour pass straight through you. The other colour kills you, and steel always does.
 
-**Story** has ten chapters. Nani's coat is in two halves and has to be whole by sunrise. The yellow and pink buttons blame each other, and Patch, a scrap with a side of each colour, is spying for both. Every chapter sews one more seam and hides one gold button with a photograph inside. People live in the coat: talk to them, because guards ask questions and a wrong answer walks you back a checkpoint. They also remember what you tell them, and some of them turn up to help later. The ending, the outfits and an extra look depend on what you finish and find.
+**[Play it in your browser](https://pranavshantagiri.github.io/turncoat/)**
+
+**Story** has ten chapters. Nani's coat is in two halves and has to be whole by sunrise. The yellow and pink buttons blame each other, and Patch, a scrap with a side of each, is spying for both. People live in the coat. Talk to them: guards ask questions, a wrong answer walks you back a checkpoint, and everyone remembers what you said.
+
+![Nani's sewing room at night, with the coat hanging in two halves](docs/story.webp)
 
 **Arcade** is eleven short, hard rooms against the clock.
+
+## How it works
 
 Eat every pellet, then reach the chequered exit. Along the way:
 
